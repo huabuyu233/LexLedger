@@ -1,6 +1,7 @@
 import { createEmptyCard, fsrs, Rating, type Card } from 'ts-fsrs'
 import { Lexicon, type Accent, type Lookup, type Reading } from './lexicon.ts'
 import type { Batch, Store } from './store.ts'
+import { defaultShortcuts, readShortcuts, type Shortcuts } from './shortcuts.ts'
 
 export type Entry = {
   word: string
@@ -19,7 +20,7 @@ type Log = { ok: boolean; at: number; practice: boolean }
 type Progress = { star?: boolean; card?: Card; history?: Log[]; retry?: number }
 type Review = { index: number; practice: boolean }
 type Answer = Review & Log & { before?: Card; logIndex: number; locked?: boolean }
-type Session = { book: string; queue: Review[]; past: Answer[] }
+type Session = { book: string; queue: Review[]; past: Answer[]; fresh: number }
 function schedule(before: Card | undefined, at: number, ok: boolean) {
   const date = new Date(at)
   return scheduler.next(before || createEmptyCard(date), date, ok ? Rating.Good : Rating.Again).card
@@ -73,11 +74,13 @@ export class Ledger {
   private dict: Lexicon
   private cached = new WeakMap<Word, Lookup>()
   accent: Accent = 'us'
+  shortcuts: Shortcuts = { ...defaultShortcuts }
   books: Book[] = []
   active = ''
   version = 0
   hour = 4
   dark = false
+  motion: 'on' | 'system' | 'off' = 'on'
   session?: Session
   error = ''
   onChange = () => {}
@@ -94,8 +97,10 @@ export class Ledger {
       if (id === 'prefs') {
         this.active = v.active
         this.dark = v.dark
+        this.motion = v.motion === 'system' || v.motion === 'off' ? v.motion : 'on'
         this.hour = v.hour
         this.accent = v.accent === 'uk' ? 'uk' : 'us'
+        this.shortcuts = readShortcuts(v.shortcuts)
         order = v.order
       }
       if (id.startsWith('b:')) this.books.push(v)
@@ -113,7 +118,9 @@ export class Ledger {
       return {
         active: this.active,
         dark: this.dark,
+        motion: this.motion,
         accent: this.accent,
+        shortcuts: this.shortcuts,
         hour: this.hour,
         order: this.books.map((b) => b.id),
       }
@@ -148,7 +155,9 @@ export class Ledger {
   exportData() {
     return JSON.stringify({
       version: 1,
+      motion: this.motion,
       accent: this.accent,
+      shortcuts: this.shortcuts,
       books: this.books,
       personal: Object.fromEntries(this.words),
       progress: Object.fromEntries(this.states),
@@ -178,6 +187,14 @@ export class Ledger {
   preferences(hour: number, dark: boolean) {
     this.hour = hour
     this.dark = dark
+    return this.save('prefs')
+  }
+  setShortcuts(keys: Shortcuts) {
+    this.shortcuts = readShortcuts(keys)
+    return this.save('prefs')
+  }
+  setMotion(value: 'on' | 'system' | 'off') {
+    this.motion = value
     return this.save('prefs')
   }
   setAccent(accent: Accent) {
@@ -243,6 +260,11 @@ export class Ledger {
       ids.push(id)
     }
     if (this.session) {
+      if (
+        this.session.queue.some((q) => !q.practice && this.book!.words[q.index].key === w.key) &&
+        !this.states.get(progressId(this.active, w.key))?.card
+      )
+        this.session.fresh--
       this.session.queue = this.session.queue.filter((q) => this.book!.words[q.index].key !== w.key)
       for (const a of this.session.past) if (this.book!.words[a.index].key === w.key) a.locked = true
     }
@@ -264,7 +286,12 @@ export class Ledger {
   }
   start(now = new Date()) {
     const { due, fresh, practice } = this.plan(now)
-    this.session = { book: this.active, queue: [...due, ...practice, ...fresh], past: [] }
+    this.session = {
+      book: this.active,
+      queue: [...due, ...practice, ...fresh],
+      past: [],
+      fresh: fresh.length,
+    }
     this.onChange()
   }
   end() {
@@ -286,20 +313,24 @@ export class Ledger {
       if (!ok) next.retry = at
     }
     const answer: Answer = { ...q, ...log, before: p.card, logIndex: p.history?.length ?? 0 }
-    const queue = s.queue.slice(1)
-    if (next.retry) queue.splice(Math.min(3, queue.length), 0, { index: q.index, practice: true })
-    this.session = { ...s, queue, past: [...s.past.slice(-5), answer] }
+    s.queue.shift()
+    if (next.retry) s.queue.splice(Math.min(3, s.queue.length), 0, { index: q.index, practice: true })
+    if (!q.practice && !p.card) s.fresh--
+    s.past.push(answer)
     this.states.set(id, next)
     return this.save(id)
   }
-  get canCorrect() {
+  get canMarkPreviousWrong() {
     const last = this.session?.past.at(-1)
-    return !!last && !last.locked
+    return !!last?.ok && !last.locked
+  }
+  markPreviousWrong() {
+    if (this.canMarkPreviousWrong) return this.correct()
   }
   correct(index = (this.session?.past.length ?? 0) - 1) {
     const s = this.session,
       a = s?.past[index]
-    if (!s || !a || a.locked) return
+    if (!s || !a || a.locked || index < s.past.length - 6) return
     const id = progressId(s.book, this.book!.words[a.index].key)
     const state = this.states.get(id)
     if (!state?.history) return

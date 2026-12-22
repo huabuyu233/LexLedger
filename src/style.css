@@ -21,7 +21,8 @@
   --green: #13775a;
   --red: #bd4345;
   display: grid;
-  grid-template-columns: 218px minmax(0, 1fr);
+  --sidebar: 218px;
+  grid-template-columns: var(--sidebar) minmax(0, 1fr);
   color: var(--ink);
   background: var(--paper);
   height: 100dvh;
@@ -106,6 +107,7 @@ input[type='checkbox'] {
   accent-color: var(--accent);
 }
 nav {
+  width: var(--sidebar);
   display: flex;
   flex-direction: column;
   background: var(--slot);
@@ -208,10 +210,11 @@ nav {
   color: var(--sub);
 }
 .fold {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: 0px minmax(0, 1fr);
 }
 .fold nav {
-  display: none;
+  transform: translateX(-100%);
+  opacity: 0;
 }
 main {
   display: flex;
@@ -410,7 +413,8 @@ dialog {
   margin: auto;
   color: var(--ink);
   background: var(--paper);
-  padding: 26px;
+  padding: 0 26px 26px;
+  scroll-padding-top: 74px;
   border: 1px solid var(--line);
   border-radius: 14px;
   width: min(740px, 95%);
@@ -421,7 +425,11 @@ dialog::backdrop {
   background: #0e1b3970;
 }
 dialog header {
-  margin-bottom: 22px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 20px 0;
+  background: var(--paper);
 }
 .error {
   background: #fde8e8;
@@ -637,16 +645,116 @@ dialog header {
   color: var(--red);
 }
 .stage {
-  overflow: hidden;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scroll-behavior: auto;
 }
-.stage .past {
-  max-height: 45%;
-  overflow: auto;
+.study-track {
+  position: relative;
+  isolation: isolate;
+}
+.study-item,
+.focus-band,
+.study-track .finish {
+  position: absolute;
+  inset-inline: 0;
+}
+.study-item {
+  display: flex;
+  flex-direction: column;
+}
+.study-item .row {
+  flex: 1;
+  min-height: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.study-item .term,
+.study-item .cell {
+  max-height: 58px;
+  overflow-y: auto;
   scrollbar-width: thin;
 }
-.stage .row.active {
-  max-height: 45%;
-  overflow: auto;
+.study-item .answer:hover {
+  background-color: var(--slot);
+}
+.focus-band {
+  top: 0;
+  background: var(--tint);
+  box-shadow: inset 4px 0 var(--accent);
+  pointer-events: none;
+}
+.chapter-label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 36px;
+  padding-inline: 22px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--slot);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.chapter-label span {
+  font-weight: 500;
+  color: var(--sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chapter-label svg {
+  width: 15px;
+}
+.study-track .finish {
+  height: 76px;
+  padding: 10px;
+}
+.data-location {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 18px;
+  margin-bottom: 16px;
+}
+.data-location h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 650;
+}
+.data-location .data-path {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.data-path span {
+  color: var(--ink);
+}
+.directory-picker,
+.directory-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 10px 0;
+}
+.directory-picker input {
+  flex: 1;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  background: var(--slot);
+  border-radius: 6px;
+}
+.directory-confirm {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 8px 12px;
+  background: var(--slot);
+}
+.motion-choice {
+  gap: 50px;
+  margin-bottom: 12px;
+}
+.return-current {
+  color: var(--accent);
+  background: var(--tint);
 }
 .cell {
   field-sizing: content;
@@ -659,36 +767,26 @@ dialog header {
     min-height: 32px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  button {
-    transition: none;
-  }
+.app:not(.motion) button {
+  transition: none;
 }
-.past .row {
-  flex: none;
-}
-.past .marks button {
+.answer .marks button {
   padding: 5px 10px;
   border-radius: 5px;
   font-size: 13px;
   font-weight: 600;
 }
-.past .marks button.good {
+.answer .marks button.good {
   color: var(--green);
 }
-.past .marks button.bad {
+.answer .marks button.bad {
   color: var(--red);
 }
-.past .marks button:hover {
+.answer .marks button:hover {
   box-shadow: inset 0 0 0 1px currentColor;
 }
 .row.hidden {
   display: grid;
-}
-.active {
-  background: var(--tint);
-  box-shadow: inset 4px 0 var(--accent);
-  min-height: 76px;
 }
 .active .term strong {
   color: var(--accent);
@@ -718,9 +816,6 @@ dialog header {
 .grade button + button:hover:not(:disabled) {
   background: #117956;
 }
-.grade svg {
-  margin: 0;
-}
 .grade button:hover {
   filter: brightness(0.92);
 }
@@ -741,8 +836,8 @@ footer {
   background: var(--slot);
 }
 @media (max-width: 1080px) {
-  .app:not(.fold) {
-    grid-template-columns: 180px minmax(0, 1fr);
+  .app {
+    --sidebar: 180px;
   }
   .brand span {
     display: none;
@@ -808,5 +903,171 @@ footer {
   }
   .search {
     width: 150px;
+  }
+}
+
+kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 21px;
+  padding: 0 4px;
+  font:
+    600 12px/19px 'Segoe UI',
+    sans-serif;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  box-shadow: 0 1px 0 var(--line);
+}
+.grade kbd,
+.primary kbd {
+  background: #ffffff1a;
+  border-color: #ffffff66;
+  box-shadow: none;
+}
+.key-hints {
+  gap: clamp(12px, 2.4vw, 38px);
+}
+.key-hints span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.key-settings {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 18px;
+  padding-bottom: 15px;
+}
+.key-settings .actions {
+  padding-top: 10px;
+}
+.key-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  margin: 8px 0 10px;
+}
+.key-grid button {
+  background: var(--slot);
+  justify-content: space-between;
+  font-size: 13px;
+  padding: 10px;
+}
+.key-grid kbd {
+  color: var(--accent);
+  min-width: 25px;
+  line-height: 23px;
+}
+.key-grid button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--tint);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+@keyframes enter-view {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+}
+@keyframes focus-word {
+  from {
+    opacity: 0.6;
+    transform: translateY(5px);
+  }
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--direction, 58px)) scale(0.985);
+  }
+}
+@keyframes page-out {
+  to {
+    opacity: 0;
+    transform: translateX(calc(-1 * var(--direction, 58px))) scale(0.985);
+  }
+}
+@keyframes switch-button {
+  from {
+    opacity: 0.2;
+    transform: translateY(8px) scale(0.94);
+  }
+}
+html[data-switching='browse'] {
+  --direction: -58px;
+}
+html[data-switching]::view-transition-old(root) {
+  animation: page-out 220ms ease-in both;
+}
+html[data-switching]::view-transition-new(root) {
+  animation: page-in 360ms cubic-bezier(0.22, 0.75, 0.24, 1) both;
+}
+html[data-switching] .app,
+html[data-switching] nav {
+  transition: none;
+}
+html[data-switching] .app .scroll,
+html[data-switching] .app .stage,
+html[data-switching] .app .toolbar {
+  animation: none;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.app.motion {
+  & {
+    transition:
+      grid-template-columns 230ms cubic-bezier(0.22, 0.75, 0.24, 1),
+      background-color 180ms,
+      color 180ms;
+  }
+  nav {
+    transition:
+      transform 230ms cubic-bezier(0.22, 0.75, 0.24, 1),
+      opacity 180ms,
+      background-color 180ms;
+  }
+  .row,
+  .labels,
+  footer,
+  .mask {
+    transition:
+      background-color 160ms,
+      border-color 160ms;
+  }
+  .scroll,
+  .stage,
+  .welcome,
+  .finish,
+  .toolbar,
+  dialog[open] {
+    animation: enter-view 210ms cubic-bezier(0.2, 0.75, 0.3, 1);
+  }
+  dialog[open]::backdrop {
+    animation: fade-in 160ms ease-out;
+  }
+  .stage .active .term {
+    animation: focus-word 200ms ease-out;
+  }
+  .focus-band {
+    transition: transform 205ms cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  .mode-switch {
+    animation: switch-button 320ms ease-out;
+  }
+  button:not(:disabled):active {
+    transform: scale(0.96);
+  }
+  button {
+    transition:
+      transform 130ms ease-out,
+      background-color 150ms,
+      color 150ms;
+  }
+  .answer .cell,
+  .answer .marks button {
+    animation: enter-view 170ms ease-out;
   }
 }

@@ -1,3 +1,6 @@
+import { flushSync } from 'react-dom'
+import { useStudyWindow, rowHeight } from './studyWindow'
+import { DataDirectorySettings } from './DataDirectorySettings'
 import { createRoot } from 'react-dom/client'
 import {
   useLayoutEffect,
@@ -15,7 +18,6 @@ import {
   Plus,
   Upload,
   ArrowRight,
-  Check,
   X,
   Star,
   Scissors,
@@ -30,6 +32,8 @@ import {
   FileUp,
   BookOpen,
   PanelLeft,
+  LogOut,
+  Keyboard,
   ChevronLeft,
   ChevronRight,
   Feather,
@@ -44,6 +48,9 @@ import {
   parseFile,
   parseText,
   normalize,
+  actions,
+  defaultShortcuts,
+  type Action,
   type Word,
   type Entry,
 } from './apiClient'
@@ -58,7 +65,14 @@ function Modal({ close, title, children }: { close: () => void; title: string; c
     ref.current?.showModal()
   }, [])
   return (
-    <dialog aria-label={title} ref={ref} onCancel={close}>
+    <dialog
+      aria-label={title}
+      ref={ref}
+      onCancel={(e) => {
+        e.preventDefault()
+        close()
+      }}
+    >
       <header>
         <h2>{title}</h2>
         <button aria-label="关闭" title="关闭" onClick={close}>
@@ -306,13 +320,11 @@ const Row = memo(function Row({
       <div className="marks">
         {mode === 'active' ? (
           <div className="grade">
-            <button title="忘了 F" onClick={() => db.grade(false)}>
-              <X />
-              忘了
+            <button title={'忘了 ' + db.shortcuts.wrong} onClick={() => db.grade(false)}>
+              忘了 <kbd>{db.shortcuts.wrong}</kbd>
             </button>
-            <button title="记得 J" onClick={() => db.grade(true)}>
-              <Check />
-              记得
+            <button title={'记得 ' + db.shortcuts.right} onClick={() => db.grade(true)}>
+              记得 <kbd>{db.shortcuts.right}</kbd>
             </button>
           </div>
         ) : mode === 'answer' ? (
@@ -362,65 +374,163 @@ const Row = memo(function Row({
 })
 function rowState(w: Word) {
   const d = db.details(w)
-  return JSON.stringify([db.accent, d.history?.length, d.star, d.cut, d.meaning, d.note, d.card?.due])
+  return JSON.stringify([
+    db.accent,
+    db.shortcuts.wrong,
+    db.shortcuts.right,
+    d.history?.length,
+    d.star,
+    d.cut,
+    d.meaning,
+    d.note,
+    d.card?.due,
+  ])
 }
-function Study({ show }: { show: SelectWord }) {
+const keyLabels: Record<Action, string> = {
+  wrong: '忘了',
+  previous: '上一词改错',
+  right: '记得',
+  star: '标星',
+  note: '补记上一词',
+}
+function shortcutKey(e: KeyboardEvent) {
+  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) return
+  if (/^[a-zA-Z0-9]$/.test(e.key)) return e.key.toUpperCase()
+}
+function KeySettings() {
+  const [editing, setEditing] = useState<Action | null>(null)
+  const [message, setMessage] = useState('')
+  return (
+    <section className="key-settings">
+      <div className="actions">
+        <Keyboard /> <strong>背诵快捷键</strong>
+        <button
+          className="right"
+          onClick={() => {
+            db.setShortcuts(defaultShortcuts)
+            setMessage('已恢复默认快捷键')
+          }}
+        >
+          <RotateCcw />
+          恢复默认
+        </button>
+      </div>
+      <div className="key-grid">
+        {actions.map((action) => (
+          <button
+            key={action}
+            aria-label={'设置快捷键 ' + keyLabels[action]}
+            aria-pressed={editing === action}
+            onClick={() => {
+              setMessage('')
+              setEditing(editing === action ? null : action)
+            }}
+            onBlur={() => setEditing(null)}
+            onKeyDown={(e) => {
+              if (editing !== action || e.key === 'Tab') return
+              e.preventDefault()
+              e.stopPropagation()
+              if (e.key === 'Escape') {
+                setEditing(null)
+                return
+              }
+              const key = shortcutKey(e.nativeEvent)
+              if (!key) return
+              const other = actions.find((a) => a !== action && db.shortcuts[a] === key)
+              const keys = { ...db.shortcuts, [action]: key }
+              if (other) keys[other] = db.shortcuts[action]
+              db.setShortcuts(keys)
+              setEditing(null)
+              setMessage(
+                other ? '已交换「' + keyLabels[action] + '」和「' + keyLabels[other] + '」的按键' : '',
+              )
+            }}
+          >
+            {keyLabels[action]} <kbd>{editing === action ? '…' : db.shortcuts[action]}</kbd>
+          </button>
+        ))}
+      </div>
+      <small role="status">
+        {editing
+          ? '请按一个字母或数字，已占用的按键会互换。按 Esc 取消。'
+          : message || '点击操作后按字母或数字即可更改，重复按键自动互换。Esc 固定退出背诵。'}
+      </small>
+    </section>
+  )
+}
+function changeMode(study: boolean, animated: boolean) {
+  const commit = () => (study ? db.start() : db.end())
+  if (!animated || !document.startViewTransition) {
+    commit()
+    return
+  }
+  const html = document.documentElement
+  html.dataset.switching = study ? 'study' : 'browse'
+  const transition = document.startViewTransition(() => flushSync(commit))
+  transition.finished.finally(() => {
+    if (!!db.session === study) delete html.dataset.switching
+  })
+}
+
+function Study({
+  show,
+  openSettings,
+  animated,
+  units,
+  jump,
+}: {
+  show: SelectWord
+  openSettings: () => void
+  animated: boolean
+  units: string[]
+  jump: { unit: string } | null
+}) {
   const s = db.session!,
     book = db.book!,
     q = s.queue[0]
   const word = q && book.words[q.index]
-  const past = useRef<HTMLDivElement>(null)
+  const view = useStudyWindow(animated, jump)
+  const cursor = s.past.length
+  const chapterNumbers = useMemo(() => new Map(units.map((u, i) => [u, i + 1])), [units])
+  const [focusNote, requestNote] = useState(false)
   useLayoutEffect(() => {
-    const panel = past.current!,
-      stage = panel.parentElement!
-    function align() {
-      const limit = Math.floor(stage.clientHeight * 0.48)
-      let height = 0
-      for (const row of Array.from(panel.children).reverse()) {
-        if (height + row.clientHeight + 1 > limit && height) break
-        height += row.getBoundingClientRect().height
-      }
-      panel.style.maxHeight = Math.min(limit, Math.ceil(height)) + 'px'
-      panel.scrollTop = panel.scrollHeight
+    if (focusNote) {
+      view.stage.current
+        ?.querySelector<HTMLTextAreaElement>('[data-pos="' + (cursor - 1) + '"] [data-field=note]')
+        ?.focus()
+      requestNote(false)
     }
-    const observer = new ResizeObserver(align)
-    observer.observe(stage)
-    for (const child of panel.children) observer.observe(child)
-    align()
-    return () => observer.disconnect()
-  }, [s.past])
+  }, [focusNote, cursor])
   useEffect(() => {
     function keys(e: KeyboardEvent) {
       if (
-        e.isComposing ||
-        e.ctrlKey ||
-        e.altKey ||
-        e.metaKey ||
-        e.repeat ||
+        e.defaultPrevented ||
         document.querySelector('dialog[open]') ||
         (e.target as HTMLElement).matches('input,textarea,select')
       )
         return
-      switch (e.code) {
-        case 'KeyJ':
+      if (e.key === 'Escape' && !e.isComposing && !e.repeat) {
+        changeMode(false, animated)
+        return
+      }
+      switch (shortcutKey(e)) {
+        case db.shortcuts.right:
           db.grade(true)
           break
-        case 'KeyF':
+        case db.shortcuts.wrong:
           db.grade(false)
           break
-        case 'KeyS':
+        case db.shortcuts.star:
           if (word) db.star(word)
           break
-        case 'KeyZ':
-          db.correct()
+        case db.shortcuts.previous:
+          db.markPreviousWrong()
           break
-        case 'KeyE':
-          document
-            .querySelector<HTMLTextAreaElement>('.past .answer:last-child [data-field=note]')
-            ?.focus()
-          break
-        case 'Escape':
-          db.end()
+        case db.shortcuts.note:
+          if (cursor) {
+            view.follow(false)
+            requestNote(true)
+          }
           break
         default:
           return
@@ -429,7 +539,7 @@ function Study({ show }: { show: SelectWord }) {
     }
     window.addEventListener('keydown', keys)
     return () => window.removeEventListener('keydown', keys)
-  }, [word])
+  }, [word, cursor, animated, view.current, view.extent])
   const phase = !q
     ? '本轮完成'
     : q.practice
@@ -443,51 +553,89 @@ function Study({ show }: { show: SelectWord }) {
         <strong>
           {phase} · 剩余 {s.queue.length}
         </strong>
-        <button disabled={!db.canCorrect} onClick={() => db.correct()}>
+        <button
+          disabled={!db.canMarkPreviousWrong}
+          onClick={() => db.markPreviousWrong()}
+          title="把上一个「记得」改为「忘了」"
+        >
           <Undo2 />
-          改判上一词 Z
+          上一词改错 <kbd>{db.shortcuts.previous}</kbd>
         </button>
-        <button onClick={() => db.end()}>结束背诵</button>
+        {view.away && (
+          <button className="return-current" onClick={() => view.follow()}>
+            回到当前
+          </button>
+        )}
+        <button className="right" onClick={openSettings}>
+          <Keyboard />
+          快捷键
+        </button>
       </div>
       <Head />
-      <div className="stage">
-        <div className="past" ref={past}>
-          {s.past.map((a, n) => (
-            <Row
-              w={book.words[a.index]}
-              key={a.index + '-' + a.logIndex}
-              answerIndex={a.locked ? undefined : n}
-              i={a.index}
-              mode="answer"
-              revision={rowState(book.words[a.index])}
-              ok={a.ok}
-              show={show}
+      <div
+        className="stage"
+        ref={view.stage}
+        onScroll={view.onScroll}
+        onWheel={view.stop}
+        onPointerDown={view.stop}
+        aria-label="连续背诵词表"
+      >
+        <div className="study-track" style={{ height: view.extent }}>
+          {q && (
+            <div
+              aria-hidden
+              className="focus-band"
+              style={{ transform: 'translateY(' + view.current + 'px)', height: rowHeight }}
             />
-          ))}
+          )}
+          {Array.from({ length: view.end - view.start }, (_, n) => {
+            const pos = n + view.start
+            const answer = s.past[pos]
+            const item = answer ?? s.queue[pos - cursor]
+            const w = book.words[item.index]
+            const unit = view.headings.get(pos)
+            return (
+              <div
+                className="study-item"
+                key={pos + '-' + item.index}
+                data-pos={pos}
+                style={{ top: view.offsets[pos], height: view.offsets[pos + 1] - view.offsets[pos] }}
+              >
+                {unit && (
+                  <div className="chapter-label">
+                    <BookOpen />第 {chapterNumbers.get(unit)} 章 <span>{unit}</span>
+                  </div>
+                )}
+                <Row
+                  w={w}
+                  i={item.index}
+                  mode={answer ? 'answer' : pos === cursor ? 'active' : 'hidden'}
+                  revision={rowState(w)}
+                  ok={answer?.ok}
+                  answerIndex={answer && !answer.locked && pos >= cursor - 6 ? pos : undefined}
+                  show={show}
+                />
+              </div>
+            )
+          })}
+          {!q && (
+            <div className="finish" style={{ top: view.current }}>
+              本轮已完成
+              <button className="primary" onClick={() => changeMode(false, animated)}>
+                返回词表
+              </button>
+            </div>
+          )}
         </div>
-        {q ? (
-          s.queue
-            .slice(0, 9)
-            .map((item, n) => (
-              <Row
-                w={book.words[item.index]}
-                i={item.index}
-                key={item.index + '-' + n}
-                mode={n ? 'hidden' : 'active'}
-                revision={rowState(book.words[item.index])}
-                show={show}
-              />
-            ))
-        ) : (
-          <div className="finish">
-            本轮已完成{' '}
-            <button className="primary" onClick={() => db.end()}>
-              返回词表
-            </button>
-          </div>
-        )}
       </div>
-      <footer>F　忘了　　 J　记得　　 S　标星　　 E　补记上一词　　 Esc　结束</footer>
+      <footer className="key-hints">
+        {actions.map((action) => (
+          <span key={action}>
+            <kbd>{db.shortcuts[action]}</kbd>
+            {keyLabels[action]}
+          </span>
+        ))}
+      </footer>
     </>
   )
 }
@@ -504,18 +652,32 @@ function Head() {
   )
 }
 function App() {
+  const [dataBusy, setDataBusy] = useState(false)
   const [, refresh] = useReducer((n) => n + 1, 0)
   const [dialog, D] = useState<'import' | 'settings' | Word | null>(null),
     [chapter, C] = useState(''),
     [filter, F] = useState('全部'),
     [search, Q] = useState(''),
     [page, P] = useState(0),
-    [fold, A] = useState(false)
+    [browseFold, setBrowseFold] = useState(false),
+    [studyFold, setStudyFold] = useState(true),
+    [jump, setJump] = useState<{ unit: string } | null>(null)
+  const studying = !!db.session
+  const fold = studying ? studyFold : browseFold
+  const [reduced, setReduced] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
+  useEffect(() => {
+    const media = matchMedia('(prefers-reduced-motion: reduce)')
+    const update = () => setReduced(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+  const animated = db.motion === 'on' || (db.motion === 'system' && !reduced)
   db.onChange = refresh
   const book = db.book,
     words = book?.words || []
   const units = useMemo(() => Array.from(new Set(words.map((w) => w.unit))), [book])
   const summary = useMemo(() => {
+    if (db.session) return { fresh: db.session.fresh, due: db.session.queue.length - db.session.fresh }
     const plan = db.plan()
     return { fresh: plan.fresh.length, due: plan.due.length + plan.practice.length }
   }, [book, db.session, db.hour, db.version])
@@ -523,23 +685,25 @@ function App() {
   const all = search.trim() || filter !== '全部'
   const list = useMemo(
     () =>
-      words
-        .map((w, i) => ({ w, i }))
-        .filter(({ w }) => {
-          if (!all) return w.unit === current
-          const d = db.details(w)
-          if (
-            (filter === '标星' && !d.star) ||
-            (filter === '已斩' && !d.cut) ||
-            (filter === '错词' && !d.history?.some((h) => !h.ok))
-          )
-            return false
-          return [w.word, d.meaning, d.note]
-            .join(' ')
-            .toLowerCase()
-            .includes(search.trim().toLowerCase())
-        }),
-    [book, filter, current, search, db.version],
+      studying
+        ? []
+        : words
+            .map((w, i) => ({ w, i }))
+            .filter(({ w }) => {
+              if (!all) return w.unit === current
+              const d = db.details(w)
+              if (
+                (filter === '标星' && !d.star) ||
+                (filter === '已斩' && !d.cut) ||
+                (filter === '错词' && !d.history?.some((h) => !h.ok))
+              )
+                return false
+              return [w.word, d.meaning, d.note]
+                .join(' ')
+                .toLowerCase()
+                .includes(search.trim().toLowerCase())
+            }),
+    [book, filter, current, search, db.version, studying],
   )
   const pages = Math.max(1, Math.ceil(list.length / 80)),
     pn = Math.min(page, pages - 1)
@@ -558,8 +722,16 @@ function App() {
 
   const chosen = typeof dialog === 'object' && dialog ? db.details(dialog) : null
   return (
-    <div className={'app' + (db.dark ? ' dark' : '') + (fold ? ' fold' : '')}>
-      <nav>
+    <div
+      className={
+        'app' +
+        (db.dark ? ' dark' : '') +
+        (fold ? ' fold' : '') +
+        (animated ? ' motion' : '') +
+        (studying ? ' studying' : '')
+      }
+    >
+      <nav inert={fold}>
         <div className="brand">
           <BookMarked />
           <strong>单词簿</strong>
@@ -593,17 +765,25 @@ function App() {
               章节目录 <span>{units.length}</span>
             </div>
             <div className="units">
-              {units.map((u) => (
-                <button
-                  key={u}
-                  disabled={!!db.session}
-                  className={!all && u === current ? 'selected' : ''}
-                  onClick={() => reset(u)}
-                >
-                  <BookOpen />
-                  <span>{u}</span>
-                </button>
-              ))}
+              {(!studying || !fold) &&
+                units.map((u) => (
+                  <button
+                    key={u}
+                    className={
+                      (
+                        studying
+                          ? u === words[db.session?.queue[0]?.index ?? -1]?.unit
+                          : !all && u === current
+                      )
+                        ? 'selected'
+                        : ''
+                    }
+                    onClick={() => (studying ? setJump({ unit: u }) : reset(u))}
+                  >
+                    <BookOpen />
+                    <span>{u}</span>
+                  </button>
+                ))}
             </div>
           </>
         )}
@@ -625,7 +805,11 @@ function App() {
       </nav>
       <main>
         <header className="top">
-          <button aria-expanded={!fold} title="收起或展开目录" onClick={() => A(!fold)}>
+          <button
+            aria-expanded={!fold}
+            title="收起或展开目录"
+            onClick={() => (studying ? setStudyFold(!fold) : setBrowseFold(!fold))}
+          >
             <PanelLeft />
           </button>
           <h1>{book ? book.name : '单词簿'}</h1>
@@ -635,8 +819,24 @@ function App() {
               <div className="right">
                 {summary.due} 待复习　{summary.fresh} 未学
               </div>
-              {!db.session && (
-                <button className="primary" onClick={() => db.start()}>
+              {db.session ? (
+                <button
+                  className="primary mode-switch"
+                  key="exit"
+                  onClick={() => changeMode(false, animated)}
+                >
+                  <LogOut /> 退出背诵 <kbd>Esc</kbd>
+                </button>
+              ) : (
+                <button
+                  className="primary mode-switch"
+                  key="start"
+                  onClick={() => {
+                    setJump(null)
+                    setStudyFold(true)
+                    changeMode(true, animated)
+                  }}
+                >
                   开始背诵 <ArrowRight />
                 </button>
               )}
@@ -663,7 +863,13 @@ function App() {
             <Importer done={() => reset()} />
           </div>
         ) : db.session ? (
-          <Study show={show} />
+          <Study
+            show={show}
+            openSettings={() => D('settings')}
+            animated={animated}
+            units={units}
+            jump={jump}
+          />
         ) : (
           <>
             <div className="toolbar">
@@ -698,7 +904,7 @@ function App() {
               </label>
             </div>
             <Head />
-            <div className="scroll" ref={area}>
+            <div className="scroll" ref={area} key={JSON.stringify([book.id, current, filter, pn])}>
               {list.slice(pn * 80, pn * 80 + 80).map(({ w, i }) => (
                 <Row key={book.id + i} w={w} i={i} revision={rowState(w)} show={show} />
               ))}
@@ -730,7 +936,26 @@ function App() {
         </Modal>
       )}
       {dialog === 'settings' && (
-        <Modal title="学习设置" close={() => D(null)}>
+        <Modal
+          title="学习设置"
+          close={() => {
+            if (!dataBusy) D(null)
+          }}
+        >
+          {desktop && <DataDirectorySettings onBusy={setDataBusy} />}
+          <KeySettings />
+          <label className="motion-choice">
+            界面动效
+            <select
+              aria-label="界面动效"
+              value={db.motion}
+              onChange={(e) => db.setMotion(e.target.value as typeof db.motion)}
+            >
+              <option value="on">开启</option>
+              <option value="system">跟随系统</option>
+              <option value="off">关闭</option>
+            </select>
+          </label>
           <label className="accent-selector">
             音标偏好
             <select

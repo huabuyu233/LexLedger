@@ -19,6 +19,48 @@ function memory() {
 const words = ['bank', 'carry on', 'unlisted', 'XYZ', 'end'].map((word) => ({ word }))
 const today = new Date(2026, 9, 15, 12)
 const at = Number(today)
+test('上一词改错仅影响刚答对的词，重复触发不反转、不重复回炉', async () => {
+  const a = new Ledger(memory(), '')
+  await a.add('A', words)
+  a.start(today)
+  await a.markPreviousWrong()
+  assert.equal(a.session.queue.length, words.length)
+  await a.grade(true, at)
+  await a.grade(true, at + 1)
+  assert.equal(a.canMarkPreviousWrong, true)
+  await a.markPreviousWrong()
+  assert.equal(a.canMarkPreviousWrong, false)
+  await a.markPreviousWrong()
+  assert.deepEqual(
+    a.session.past.map((x) => x.ok),
+    [true, false],
+  )
+  assert.deepEqual(
+    a.session.queue.map((x) => x.index),
+    [2, 3, 4, 1],
+  )
+  await a.grade(false, at + 2)
+  await a.markPreviousWrong()
+  assert.equal(a.details(a.book.words[2]).history[0].ok, false)
+})
+
+test('快捷键随偏好保存，缺失、重复或非法配置回退到默认键位', async () => {
+  const store = memory()
+  const a = new Ledger(store, '')
+  const defaults = { wrong: 'Q', previous: 'W', right: 'E', star: 'S', note: 'N' }
+  assert.deepEqual(a.shortcuts, defaults)
+  const keys = { wrong: '1', previous: '2', right: '3', star: 'F', note: 'G' }
+  await a.setShortcuts(keys)
+  const b = new Ledger(store, '')
+  await b.load()
+  assert.deepEqual(b.shortcuts, keys)
+  assert.deepEqual(JSON.parse(b.exportData()).shortcuts, keys)
+  for (const bad of [undefined, { ...keys, wrong: '3' }, { ...keys, note: 'Esc' }]) {
+    await b.setShortcuts(bad)
+    assert.deepEqual(b.shortcuts, defaults)
+  }
+})
+
 test('跨章节去重保留首位，合并不同释义并补齐音标', () => {
   const rows = normalize([
     { word: ' take   off ', unit: 'A', meaning: '起飞' },

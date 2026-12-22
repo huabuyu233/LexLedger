@@ -13,6 +13,8 @@ release/
 # Local previews and personal data
 /单词簿-界面预览.html
 data/
+data-location.json
+data-location.*.tmp
 *.db-*
 *.sqlite*
 *.apkg

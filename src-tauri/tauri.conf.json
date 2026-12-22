@@ -1,6 +1,6 @@
 {
   "productName": "LexLedger",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "identifier": "app.lexledger.desktop",
   "build": {
     "frontendDist": "../dist"
@@ -19,6 +19,21 @@
     ]
   },
   "bundle": {
-    "active": false
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "LexLedger",
+    "icon": ["icons/icon.ico"],
+    "licenseFile": "../LICENSE",
+    "useLocalToolsDir": true,
+    "resources": {
+      "../LICENSE": "LICENSE",
+      "../lexicons/NOTICE.txt": "lexicons/NOTICE.txt",
+      "../lexicons/LICENSE-CMUdict.txt": "lexicons/LICENSE-CMUdict.txt",
+      "../lexicons/LICENSE-MFA.txt": "lexicons/LICENSE-MFA.txt",
+      "../lexicons/LICENSE-Wiktionary.txt": "lexicons/LICENSE-Wiktionary.txt"
+    },
+    "windows": {
+      "nsis": {"installMode": "currentUser", "languages": ["SimpChinese", "English"]}
+    }
   }
 }

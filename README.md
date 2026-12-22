@@ -1,12 +1,12 @@
 # 单词簿 · LexLedger
 
-**离线使用的表格式英语单词簿。** 导入自己的词书，按章节浏览，直接在表格里写助记。开始背诵后，中文释义和助记会被遮住。按 `J` 或 `F` 自测，答案随即揭开，单词簿记录这次判断并安排复习。
+**离线使用的表格式英语单词簿。** 导入自己的词书，按章节浏览，直接在表格里写助记。开始背诵后，中文释义和助记会被遮住。按 `Q` 或 `E` 自测，答案随即揭开，单词簿记录这次判断并安排复习。
 
-**v0.1 · Windows 便携版 / 浏览器版 · [PolyForm Noncommercial 1.0.0](LICENSE)**
+**v0.1.1 · Windows 安装版 / 便携版 / 浏览器版 · [PolyForm Noncommercial 1.0.0](LICENSE)**
 
 ## 第一次使用
 
-已有便携版时，解压到可写目录，双击 `单词簿.exe`。请保留同目录的 `portable.flag`。从仓库获取源码的用户请先按[构建说明](#从源码构建)生成程序。
+Windows 10/11 x64 用户可从 [GitHub Releases](https://github.com/huabuyu233/LexLedger/releases) 获取 `LexLedger_0.1.1_x64-setup.exe` 安装程序。已有便携版时，双击 `单词簿.exe` 并保留同目录的 `portable.flag`。从仓库获取源码的用户请先按[构建说明](#从源码构建)生成程序。
 
 首次打开时书架为空。可以把下面几行粘贴到「粘贴词表」，确认预览后点击「新建词书」。
 
@@ -54,16 +54,23 @@ tomato
 
 「开始背诵」按当前整本书安排任务。先复习到期词，再接续待回炉的词和新词。默认凌晨 4 点换日，可在设置中调整。未作答的词不计入进度。
 
-| 按键 | 操作 |
+进入背诵后，章节目录默认收起。高亮行先往下移动，到达表格约 60% 的高度后，每次作答滚动一行。跨章时在首词上方显示章节号和名称。可以滚动回看本轮记录，也可以展开目录跳到本轮包含的章节，点「回到当前」继续。表格仅渲染可见行和附近的少量行。
+
+「学习设置 → 界面动效」默认开启，也可以选择跟随系统或关闭。
+
+在「学习设置 → 背诵快捷键」中点击操作，再按一个字母或数字即可改键，已占用的键会互换。背诵时也可点「快捷键」直接设置。右上角的「退出背诵」随时可用。
+
+| 默认按键 | 操作 |
 | --- | --- |
-| `F` / `J` | 忘了 / 记得 |
+| `Q` | 忘了 |
+| `W` | 把刚答对的上一词改成忘了。如果上一词已经答错，按键无效 |
+| `E` | 记得 |
 | `S` | 切换当前词的星标 |
-| `Z` | 改判上一词。最近六次作答也可以点击结果改判 |
-| `E` | 编辑上一词的助记 |
+| `N` | 编辑上一词的助记 |
 | `Ctrl + Enter` | 结束编辑 |
 | `Esc` | 退出编辑、关闭对话框或结束背诵 |
 
-答错后，单词会隔三个词回炉一次。剩余不足三个词时排在末尾。回炉只记练习结果，主线打卡才推进 FSRS 排期。换书或退出即结束本轮，下次按已保存的进度重新排队。
+最近六次作答可以点击结果改判。答错后，单词会隔三个词回炉一次。剩余不足三个词时排在末尾。回炉只记练习结果，主线打卡才推进 FSRS 排期。换书或退出即结束本轮，下次按已保存的进度重新排队。
 
 | 数据 | 生效范围 |
 | --- | --- |
@@ -76,11 +83,13 @@ tomato
 
 | 运行方式 | 存储位置 |
 | --- | --- |
-| Windows 便携版 | 程序同目录的 `data/user_data.db` |
-| Windows 无便携标记 | `%APPDATA%\app.lexledger.desktop\user_data.db` |
+| Windows 安装版（默认） | `%LOCALAPPDATA%\app.lexledger.desktop\user_data.db` |
+| Windows 便携版（默认） | 程序同目录的 `data/user_data.db` |
 | 浏览器版 | 当前浏览器和站点的 IndexedDB |
 
-三个位置互相独立。移动程序或移除便携标记不会自动迁移数据。备份前请完全退出桌面程序，一起复制 `user_data.db` 和同目录下存在的 `user_data.db-wal`、`user_data.db-shm`。设置中可以导出 JSON 数据副本，目前没有一键恢复功能。
+桌面版在「学习设置 → 学习数据目录」中可选择本地目录。「迁移当前数据」复制数据库并保留原目录，目标已有数据库时拒绝覆盖。「打开已有数据」可切换至包含 `user_data.db` 的旧目录，例如从便携版切换到安装版。切换后重新加载应用，旧数据完整保留。安装版也兼容此前保存在 `%APPDATA%\app.lexledger.desktop` 的数据。请避免同时启动多个使用同一数据库的实例。
+
+备份前请完全退出桌面程序，一起复制 `user_data.db` 和同目录下存在的 `user_data.db-wal`、`user_data.db-shm`。设置中可以导出 JSON 数据副本，目前没有 JSON 一键恢复功能。浏览器数据与桌面数据独立。
 
 **不要把日常使用的整个 `release/` 目录发给别人。** 首次运行后其中会包含个人数据库和 WebView2 用户资料。分享程序时请从干净的构建目录取文件，并遵守下方许可要求。
 
@@ -92,10 +101,12 @@ Windows 环境使用 PowerShell 7、Node.js 22.23（含 npm）、Rust MSVC 工�
 
 ```powershell
 pwsh -NoProfile -File ./dev.ps1 setup
+pwsh -NoProfile -File ./dev.ps1 installer
+# 如需便携版
 pwsh -NoProfile -File ./dev.ps1 release
 ```
 
-运行 `release/单词簿.exe`。构建命令会刷新程序、便携标记、项目许可和独立词库副本，保留已有的 `release/data/`。编译前请关闭正在运行的同路径程序。
+安装包输出为 `release/LexLedger_0.1.1_x64-setup.exe`（NSIS）。便携版输出为 `release/单词簿.exe`，保留已有的 `release/data/`。构建便携版前请关闭正在运行的同路径程序。安装程序按当前 Windows 用户安装，支持选择安装目录。
 
 只开发前端时，完成 `setup` 后执行 `pwsh -NoProfile -File ./dev.ps1 dev`。浏览器单文件构建使用 `pwsh -NoProfile -File ./dev.ps1 web`，输出到 `dist/index.html`。
 
@@ -108,6 +119,7 @@ pwsh -NoProfile -File ./dev.ps1 test
 pwsh -NoProfile -File ./dev.ps1 cargo test --manifest-path src-tauri/Cargo.toml --locked
 # 以下两项需要先完成 release 构建
 pwsh -NoProfile -File ./dev.ps1 node scripts/ui-smoke.mjs
+pwsh -NoProfile -File ./dev.ps1 node scripts/study-smoke.mjs
 pwsh -NoProfile -File ./dev.ps1 node scripts/desktop-smoke.mjs
 ```
 

@@ -1,4 +1,5 @@
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OpenFlags};
+use std::fs::OpenOptions;
 use std::path::Path;
 
 pub struct Library(Connection);
@@ -10,6 +11,33 @@ impl Library {
             CREATE TABLE IF NOT EXISTS meta(id INTEGER PRIMARY KEY CHECK(id=1), rev INTEGER NOT NULL);
             INSERT OR IGNORE INTO meta VALUES(1,0);")?;
         Ok(Self(db))
+    }
+
+    pub fn open_existing(path: &Path) -> rusqlite::Result<Self> {
+        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        let library = Self(db);
+        library.read()?;
+        library.0.execute_batch("PRAGMA journal_mode=WAL;")?;
+        Ok(library)
+    }
+
+    // SQLite creates a consistent snapshot including changes in the WAL.
+    pub fn copy_to(&self, path: &Path) -> Result<Self, String> {
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .map_err(err)?;
+        let result = self
+            .0
+            .execute("VACUUM INTO ?1", [path.to_str().ok_or("无效的数据路径")?])
+            .map_err(err)
+            .and_then(|_| Self::open_existing(path).map_err(err));
+        if result.is_err() {
+            // Only remove the destination file created by this operation.
+            let _ = std::fs::remove_file(path);
+        }
+        result
     }
 
     pub fn read(&self) -> rusqlite::Result<(i64, Vec<(String, String)>)> {
@@ -47,7 +75,7 @@ impl Library {
         Ok(revision + 1)
     }
 }
-fn err(e: rusqlite::Error) -> String {
+fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 

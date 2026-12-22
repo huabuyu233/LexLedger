@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][ValidateSet("setup","build","web","desktop","test","cargo","npm","node","dev","release")][string]$Task,[Parameter(ValueFromRemainingArguments=$true)][string[]]$Options)
+param([Parameter(Mandatory=$true)][ValidateSet("setup","build","web","desktop","test","cargo","npm","node","dev","release","installer")][string]$Task,[Parameter(ValueFromRemainingArguments=$true)][string[]]$Options)
 $ErrorActionPreference="Stop"
 Set-Location $PSScriptRoot
 $work=Join-Path $PSScriptRoot ".local"
@@ -17,6 +17,17 @@ New-Item -ItemType Directory -Force -Path $env:TEMP,$env:CARGO_HOME,$env:npm_con
 switch($Task){
   "setup" {npm.cmd ci}
   "web" {npm.cmd run build}
+  "installer" {
+    npm.cmd run build
+    if ($LASTEXITCODE) {exit $LASTEXITCODE}
+    npm.cmd exec -- tauri build --ci --bundles nsis
+    if ($LASTEXITCODE) {exit $LASTEXITCODE}
+    New-Item -ItemType Directory -Force -Path "$PSScriptRoot/release" | Out-Null
+    $version=(Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
+    $installer=Get-ChildItem -LiteralPath "$work/target/release/bundle/nsis" -Filter "*${version}*setup.exe" -File
+    if (!$installer) { throw "No installer produced for version $version" }
+    $installer | Copy-Item -Destination "$PSScriptRoot/release" -Force
+  }
   "build" {npm.cmd run desktop}
   "release" {
     npm.cmd run build

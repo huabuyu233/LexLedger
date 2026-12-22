@@ -2,6 +2,10 @@ import { isTauri, invoke } from '@tauri-apps/api/core'
 import { createStore } from 'idb-keyval'
 import type { Batch, Store } from './core/store.ts'
 export const desktop = isTauri()
+export const dataDirectory = () => invoke<string>('data_directory')
+export const pickDataDirectory = () => invoke<string | null>('pick_data_directory')
+export const changeDataDirectory = (directory: string, existing: boolean) =>
+  invoke<void>('change_data_directory', { directory, existing })
 export function storage(): Store {
   if (desktop)
     return {
