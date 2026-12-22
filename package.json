@@ -1,0 +1,39 @@
+{
+  "name": "lexledger",
+  "private": true,
+  "license": "SEE LICENSE IN LICENSE",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "desktop": "npm run build && cargo build --manifest-path src-tauri/Cargo.toml",
+    "test": "node --experimental-strip-types --test tests/*.mjs"
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/api": "^2.13.0",
+    "@types/papaparse": "^5.5.3",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/sql.js": "^1.16.1",
+    "fflate": "^0.8.4",
+    "fzstd": "^0.1.1",
+    "idb-keyval": "^6.3.0",
+    "lucide-react": "^1.94.0",
+    "papaparse": "^5.7.2",
+    "playwright-core": "^1.66.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "read-excel-file": "^6.0.3",
+    "sql.js": "^1.17.0",
+    "tailwindcss": "^4.3.5",
+    "ts-fsrs": "^5.4.2",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vite-plugin-singlefile": "^2.3.4"
+  },
+  "devDependencies": {
+    "prettier": "3.10.3"
+  }
+}

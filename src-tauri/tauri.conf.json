@@ -1,0 +1,24 @@
+{
+  "productName": "LexLedger",
+  "version": "0.1.0",
+  "identifier": "app.lexledger.desktop",
+  "build": {
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "单词簿 · LexLedger",
+        "create": false,
+        "dragDropEnabled": false,
+        "width": 1250,
+        "height": 820,
+        "minWidth": 880,
+        "minHeight": 580
+      }
+    ]
+  },
+  "bundle": {
+    "active": false
+  }
+}

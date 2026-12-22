@@ -1,0 +1,135 @@
+# 单词簿 · LexLedger
+
+**离线使用的表格式英语单词簿。** 导入自己的词书，按章节浏览，直接在表格里写助记。开始背诵后，中文释义和助记会被遮住。按 `J` 或 `F` 自测，答案随即揭开，单词簿记录这次判断并安排复习。
+
+**v0.1 · Windows 便携版 / 浏览器版 · [源码可见，未经授权禁止商用](LICENSE)**
+
+## 第一次使用
+
+已有便携版时，解压到可写目录，双击 `单词簿.exe`。请保留同目录的 `portable.flag`。从仓库获取源码的用户请先按[构建说明](#从源码构建)生成程序。
+
+首次打开时书架为空。可以把下面几行粘贴到「粘贴词表」，确认预览后点击「新建词书」。
+
+```text
+# Unit 01
+water
+apple
+take off
+
+# Unit 02
+schedule
+tomato
+```
+
+打开「学习设置」可以切换美式和英式音标，默认为美式。试着切换后再看 `water`，词表与背诵页会同时更新。点击一行的打卡历史可对照两种音标、词书原音标和下次复习日期。当前版本只显示音标，没有音频播放。
+
+## 导入自己的词书
+
+| 来源 | 识别规则 |
+| --- | --- |
+| TXT | UTF-8，每行一个单词或短语。单独一行 `# 章节名` 可分章 |
+| CSV、TSV、带制表符的 TXT | CSV 使用逗号，TSV 和多列 TXT 使用真正的 Tab。推荐提供表头 |
+| Excel | 读取 `.xlsx` 的首个工作表，也可从表格中复制后直接粘贴 |
+| 粘贴 | 支持逐行文本、带制表符的表格和 JSON |
+| JSON | 支持字符串数组、对象数组，以及包含 `words` 或 `entries` 数组的对象 |
+| Anki APKG | 只提取文字，忽略音频和图片。复习时间可选导入，仅供查阅。特殊模板及填空卡可能被跳过 |
+
+表格中只有「单词」必填。没有表头时建议依次排列「单词、释义、音标、助记、章节」。要同时提供两种音标，请用带表头的表格，增加「美式音标」和「英式音标」两列。JSON 也支持 `us` 和 `uk` 字段。
+
+```json
+{
+  "words": [
+    {"word": "water", "meaning": "水", "us": "/ˈwɔtɚ/", "uk": "/ˈwɔːtə/", "unit": "Unit 01"},
+    {"word": "take off", "meaning": "起飞、脱下", "note": "结合上下文区分", "unit": "Unit 01"}
+  ]
+}
+```
+
+- 每次导入都新建一本词书。同名重导保留原书及其进度。
+- 同书内跨章节去重，保留首次出现的位置，合并不同释义。匹配区分大小写，忽略首尾空白，连续空白合并。未分章时每 80 词一组。
+- 没有释义的词也能参加背诵。手动释义优先，其次为本书释义，再由本机词库补充。清空手动释义可恢复原义。
+- 音标依次取自本书明确标注的所选口音、离线词库的相应口音、本书未分类音标和基础词库。表格里的「估」表示规则推算，「原」表示词书提供的未分类音标。词库覆盖和转写准确性有限。
+
+## 学习与复习
+
+「开始背诵」按当前整本书安排任务。先复习到期词，再接续待回炉的词和新词。默认凌晨 4 点换日，可在设置中调整。未作答的词不计入进度。
+
+| 按键 | 操作 |
+| --- | --- |
+| `F` / `J` | 忘了 / 记得 |
+| `S` | 切换当前词的星标 |
+| `Z` | 改判上一词。最近六次作答也可以点击结果改判 |
+| `E` | 编辑上一词的助记 |
+| `Ctrl + Enter` | 结束编辑 |
+| `Esc` | 退出编辑、关闭对话框或结束背诵 |
+
+答错后，单词会隔三个词回炉一次。剩余不足三个词时排在末尾。回炉只记练习结果，主线打卡才推进 FSRS 排期。换书或退出即结束本轮，下次按已保存的进度重新排队。
+
+| 数据 | 生效范围 |
+| --- | --- |
+| 进度、复习排期、打卡历史、星标 | 按词书独立保存 |
+| 手动释义、私人助记、已斩状态 | 跨词书共享，后续导入也生效 |
+
+**「斩」会让所有词书跳过这个词。** 在「已斩」里复活后，各书的记忆曲线都会重置，历史打卡仍保留。
+
+## 本地数据与备份
+
+| 运行方式 | 存储位置 |
+| --- | --- |
+| Windows 便携版 | 程序同目录的 `data/user_data.db` |
+| Windows 无便携标记 | `%APPDATA%\app.lexledger.desktop\user_data.db` |
+| 浏览器版 | 当前浏览器和站点的 IndexedDB |
+
+三个位置互相独立。移动程序或移除便携标记不会自动迁移数据。备份前请完全退出桌面程序，一起复制 `user_data.db` 和同目录下存在的 `user_data.db-wal`、`user_data.db-shm`。设置中可以导出 JSON 数据副本，目前没有一键恢复功能。
+
+**不要把日常使用的整个 `release/` 目录发给别人。** 首次运行后其中会包含个人数据库和 WebView2 用户资料。分享程序时请从干净的构建目录取文件，并遵守下方许可要求。
+
+## 从源码构建
+
+Windows 环境使用 PowerShell 7、Node.js 22.23（含 npm）、Rust MSVC 工具链、Visual Studio C++ 构建工具和 Windows SDK。桌面运行需 WebView2，界面自动化测试需 Edge。首次安装依赖和编译时需要联网。
+
+在仓库根目录执行以下命令生成便携版。
+
+```powershell
+pwsh -NoProfile -File ./dev.ps1 setup
+pwsh -NoProfile -File ./dev.ps1 release
+```
+
+运行 `release/单词簿.exe`。构建命令会刷新程序、便携标记、项目许可和独立词库副本，保留已有的 `release/data/`。编译前请关闭正在运行的同路径程序。
+
+只开发前端时，完成 `setup` 后执行 `pwsh -NoProfile -File ./dev.ps1 dev`。浏览器单文件构建使用 `pwsh -NoProfile -File ./dev.ps1 web`，输出到 `dist/index.html`。
+
+脚本将 npm 缓存、Cargo 依赖和编译产物、临时文件放在项目的 `.local/`，前端依赖放在 `node_modules/`。常规构建直接使用仓库中的压缩词库，无需 Python 或重新下载原始词典。
+
+### 验证
+
+```powershell
+pwsh -NoProfile -File ./dev.ps1 test
+pwsh -NoProfile -File ./dev.ps1 cargo test --manifest-path src-tauri/Cargo.toml --locked
+# 以下两项需要先完成 release 构建
+pwsh -NoProfile -File ./dev.ps1 node scripts/ui-smoke.mjs
+pwsh -NoProfile -File ./dev.ps1 node scripts/desktop-smoke.mjs
+```
+
+桌面测试在 `.local/` 生成独立副本，通过临时本机调试端口验证窗口关闭和重启后的数据。可选的 `python -B scripts/audit-lexicons.py` 用于只读检查离线词库。
+
+### 代码结构
+
+| 路径 | 职责 |
+| --- | --- |
+| [src/main.tsx](src/main.tsx) | React 词表、背诵和设置界面 |
+| [src/apiClient.ts](src/apiClient.ts) | 前端调用入口 |
+| [src/core](src/core) | 词条归一化、词典查询、学习状态及 FSRS 调度 |
+| [src/importers.ts](src/importers.ts) | 本地词书文件解析 |
+| [src/storage.ts](src/storage.ts) | Tauri IPC 和 IndexedDB 存储适配 |
+| [src-tauri/src](src-tauri/src) | 桌面窗口、SQLite 事务和写入版本检查 |
+
+## 使用许可与商业授权
+
+LexLedger 原创代码和文档采用项目专用的 [LexLedger 源码可见非商业许可协议 1.0](LICENSE)。仓库的访问权限由维护者单独管理。
+
+- 允许在许可范围内个人学习、自行构建、非商业修改和免费再分发。分发时须附许可、保留署名并标明修改。
+- **未经相应权利人事先书面授权，禁止商业使用。** 包括销售修改版、付费托管、商业产品集成、付费课程、广告变现和企业生产经营使用。教育机构等也受用途限制。
+- 权利人保留自行商业化与单独授权的权利。商业合作请联系维护者 [@huabuyu233](https://github.com/huabuyu233)，说明用途、分发方式及拟使用的版本。提交贡献前请先商定后续商业授权范围，提交代码本身不转让著作权。
+- 第三方依赖与数据保留各自许可。详见[词库来源及改编说明](lexicons/NOTICE.txt)、[CMUdict 条款](lexicons/LICENSE-CMUdict.txt)、[MFA 的 CC BY 4.0](lexicons/LICENSE-MFA.txt) 和[中文维基词典改编数据的 CC BY-SA 4.0](lexicons/LICENSE-Wiktionary.txt)。项目的非商业限制不适用于这些独立授权的材料。
+- 自行导入的词书及个人学习数据不随项目分发。请仅导入和分享你有权使用的内容。

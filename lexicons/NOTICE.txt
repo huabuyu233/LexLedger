@@ -1,0 +1,34 @@
+LexLedger 词库归属与许可 / Lexicon attribution and licenses
+
+phonetics.tsv.gz
+美式发音 / CMUdict
+Carnegie Mellon University Pronouncing Dictionary
+https://github.com/cmusphinx/cmudict/tree/74790861f652b15e4ac49015a90074ad62a27690
+许可见 LICENSE-CMUdict.txt。再分发须保留版权声明、许可条件及免责声明。
+See LICENSE-CMUdict.txt for redistribution conditions and disclaimer.
+
+英式发音 / English (UK) MFA dictionary v3.1.0
+Michael McAuliffe & Morgan Sonderegger, 2024
+https://github.com/MontrealCorpusTools/mfa-models/releases/download/dictionary-english_uk_mfa-v3.1.0/english_uk_mfa.dict
+https://mfa-models.readthedocs.io/en/latest/dictionary/English/English%20%28UK%29%20MFA%20dictionary%20v3_1_0.html
+CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+许可见 LICENSE-MFA.txt。允许商用和改编，须署名、提供许可链接并说明更改。
+See LICENSE-MFA.txt. Commercial use and adaptation are permitted with attribution, license link and indication of changes.
+
+更改 / Changes
+phonetics.py 进行归一化、IPA 转写及重音推定、规则补齐和自主修订。
+The script normalizes data, converts to IPA, infers stress, fills gaps by rules and applies original corrections.
+
+wiktionary.tsv.gz
+中文维基词典贡献者 / Chinese Wiktionary contributors
+https://zh.wiktionary.org/
+Wiktextract (Tatu Ylönen et al.) 提取 / extracted via Wiktextract
+https://kaikki.org/dictionary/downloads/zh/zh-extract.jsonl.gz
+源文件 Last-Modified / source Last-Modified 2026-10-30
+CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/
+许可见 LICENSE-Wiktionary.txt。仅保留英文条目，进行简化、截选、繁转简和口音标签过滤。改编数据独立适用 CC BY-SA 4.0。商用和再分发须署名、链接许可、说明更改，并以相同许可或兼容许可共享改编材料。
+See LICENSE-Wiktionary.txt. English entries only, simplified and excerpted, with traditional-to-simplified conversion and accent-label filtering. Commercial redistribution requires attribution, license link, change notices and share-alike licensing of adaptations.
+
+逐词署名 / Per-entry attribution
+将 title 列进行 URL 编码后附于 https://zh.wiktionary.org/wiki/ 。应用提供原页面地址，作者见对应页面历史。
+Append the URL-encoded title column to https://zh.wiktionary.org/wiki/ . The application provides source page links; authors are listed in each page's history.
