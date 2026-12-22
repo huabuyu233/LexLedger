@@ -2,7 +2,7 @@
 
 **离线使用的表格式英语单词簿。** 导入自己的词书，按章节浏览，直接在表格里写助记。开始背诵后，中文释义和助记会被遮住。按 `J` 或 `F` 自测，答案随即揭开，单词簿记录这次判断并安排复习。
 
-**v0.1 · Windows 便携版 / 浏览器版 · [源码可见，未经授权禁止商用](LICENSE)**
+**v0.1 · Windows 便携版 / 浏览器版 · [PolyForm Noncommercial 1.0.0](LICENSE)**
 
 ## 第一次使用
 
@@ -126,10 +126,17 @@ pwsh -NoProfile -File ./dev.ps1 node scripts/desktop-smoke.mjs
 
 ## 使用许可与商业授权
 
-LexLedger 原创代码和文档采用项目专用的 [LexLedger 源码可见非商业许可协议 1.0](LICENSE)。仓库的访问权限由维护者单独管理。
+Copyright © 2026 huabuyu233
 
-- 允许在许可范围内个人学习、自行构建、非商业修改和免费再分发。分发时须附许可、保留署名并标明修改。
-- **未经相应权利人事先书面授权，禁止商业使用。** 包括销售修改版、付费托管、商业产品集成、付费课程、广告变现和企业生产经营使用。教育机构等也受用途限制。
-- 权利人保留自行商业化与单独授权的权利。商业合作请联系维护者 [@huabuyu233](https://github.com/huabuyu233)，说明用途、分发方式及拟使用的版本。提交贡献前请先商定后续商业授权范围，提交代码本身不转让著作权。
-- 第三方依赖与数据保留各自许可。详见[词库来源及改编说明](lexicons/NOTICE.txt)、[CMUdict 条款](lexicons/LICENSE-CMUdict.txt)、[MFA 的 CC BY 4.0](lexicons/LICENSE-MFA.txt) 和[中文维基词典改编数据的 CC BY-SA 4.0](lexicons/LICENSE-Wiktionary.txt)。项目的非商业限制不适用于这些独立授权的材料。
-- 自行导入的词书及个人学习数据不随项目分发。请仅导入和分享你有权使用的内容。
+LexLedger 的原创代码和文档采用 [PolyForm Noncommercial License 1.0.0](LICENSE)（SPDX 标识符 `PolyForm-Noncommercial-1.0.0`）。仓库访问权限单独管理。以下是使用说明，具体条款以[许可原文](https://polyformproject.org/licenses/noncommercial/1.0.0.txt)为准。
+
+- **个人与非商业用途**可以在许可范围内使用、构建、复制和修改软件，例如自学英语、研究代码或开展非商业实验。
+- **特定机构的使用**另有明确许可。慈善组织、教育机构、公共研究机构、公共安全或卫生组织、环保组织及政府机构的使用均属于许可用途，不受其资金来源或由资助产生的义务影响。
+- **分发副本**时，须向接收者提供许可全文或许可原文网址，并一并传递许可方提供的所有以 `Required Notice:` 开头的纯文本声明。
+- **商业授权**由权利人另行提供。若计划将软件用于许可范围之外的商业产品、付费托管或其他商业服务，请在使用前联系 [@huabuyu233](https://github.com/huabuyu233) 取得授权。权利人保留自行商业化和另行许可的权利。
+
+### 第三方材料与用户数据
+
+第三方依赖和数据适用各自的许可。详见[词库来源及改编说明](lexicons/NOTICE.txt)、[CMUdict 条款](lexicons/LICENSE-CMUdict.txt)、[MFA 的 CC BY 4.0](lexicons/LICENSE-MFA.txt) 和[中文维基词典改编数据的 CC BY-SA 4.0](lexicons/LICENSE-Wiktionary.txt)。项目的非商业限制不适用于这些独立授权的材料。
+
+自行导入的词书及个人学习数据不随项目分发。请仅导入和分享你有权使用的内容。

@@ -1,77 +1,131 @@
-LexLedger 源码可见非商业许可协议 1.0
-LexLedger Source-Available Noncommercial License 1.0
+# PolyForm Noncommercial License 1.0.0
 
-Copyright (c) 2026 huabuyu233
-项目地址 https://github.com/huabuyu233/LexLedger
-许可标识 LicenseRef-LexLedger-NC-1.0
+<https://polyformproject.org/licenses/noncommercial/1.0.0>
 
-一、适用范围
+## Acceptance
 
-本协议适用于权利人有权许可并随本协议提供的 LexLedger 原创软件、源代码、
-编译产物中的原创部分、文档及其他原创材料，以下统称“本软件”。权利人指
-对相应材料享有权利并依据本协议提供许可的人。
+In order to get any license under these terms, you must agree
+to them as both strict obligations and conditions to all
+your licenses.
 
-本协议不授予访问私有仓库的权限。取得副本的人在行使本协议授予的权利时，
-应当遵守以下条件。本协议未明确授予的权利由权利人保留。
+## Copyright License
 
-二、非商业授权
+The licensor grants you a copyright license for the
+software to do everything you might do with the software
+that would otherwise infringe the licensor's copyright
+in it for any permitted purpose.  However, you may
+only distribute the software according to [Distribution
+License](#distribution-license) and make changes or new works
+based on the software according to [Changes and New Works
+License](#changes-and-new-works-license).
 
-在遵守本协议的前提下，权利人授予你全球范围、非独占、免许可费的许可，
-允许你仅为非商业目的阅读、运行、复制、研究和修改本软件，制作衍生作品，
-以及依照第四条免费分发本软件或其修改版本。
+## Distribution License
 
-例如，你可以自行构建程序用于个人背词、学习代码、非商业研究或无偿教学。
-上述活动仍须符合第三条规定。任何个人或组织均适用相同的非商业限制。
+The licensor grants you an additional copyright license
+to distribute copies of the software.  Your license
+to distribute covers distributing the software with
+changes and new works permitted by [Changes and New Works
+License](#changes-and-new-works-license).
 
-三、商业使用须另行授权
+## Notices
 
-未经相应权利人事先书面授权，不得将本软件的全部或部分、修改版本或衍生作品
-用于以获取商业利益、经济报酬或经营优势为目的的活动。以下行为均属于限制范围：
+You must ensure that anyone who gets a copy of any part of
+the software from you also gets a copy of these terms or the
+URL for them above, as well as copies of any plain-text lines
+beginning with `Required Notice:` that the licensor provided
+with the software.  For example:
 
-1. 销售、出租、有偿许可、收费分发或以付费下载、会员、订阅等形式提供本软件。
-2. 将本软件集成、打包或附赠于商业产品、付费课程、商业培训或其他营利服务中。
-3. 使用本软件提供商业托管、软件即服务、在线学习平台、接口服务或商业部署。
-4. 通过本软件投放广告、引流获客、收取佣金，或将其用于企业内部生产经营。
-5. 以收费定制、安装、运维、技术支持等方式，利用本协议所涵盖的材料开展商业服务。
+> Required Notice: Copyright Yoyodyne, Inc. (http://example.com)
 
-更名、改变界面、修改代码、仅提供远程访问或对最终用户免费，均不免除上述限制。
-是否为商业使用取决于实际用途，不因使用者是教育机构、非营利机构或其他组织而
-自动获得豁免。个人使用本软件自行学习，不因其受雇于某个组织而当然构成商业使用。
+## Changes and New Works License
 
-四、分发与修改
+The licensor grants you an additional copyright license to
+make changes and new works based on the software for any
+permitted purpose.
 
-分发时须随附本协议全文，保留原有的版权、署名及第三方许可声明，并明确标注
-对本软件所作的修改。分发修改版本时，须对其中本软件及其衍生部分继续适用
-本协议，不得将权利人的材料改为其他许可或另行授予他人商业使用权。不得暗示
-你的版本获得原作者认可或由原作者提供支持。
+## Patent License
 
-五、权利保留与独立授权
+The licensor grants you a patent license for the software that
+covers patent claims the licensor can license, or becomes able
+to license, that you would infringe by using the software.
 
-权利人可以自行商业化其有权处分的材料，也可以向其他人单独授予商业许可。
-取得单独书面授权时，以该授权约定的范围及条件为准。你的修改中依法归你享有
-权利的部分仍由你享有。提交修改不自动转让著作权，也不自动授予项目维护者
-对该修改的商业再许可权。
+## Noncommercial Purposes
 
-本协议不授予商标、标识或品牌的独立使用权，也不限制依法无需获得许可即可
-实施的行为，或托管平台服务条款中已单独授予的权利。
+Any noncommercial purpose is a permitted purpose.
 
-六、第三方材料与用户数据
+## Personal Uses
 
-第三方依赖、词典及其他另有授权的材料仅适用其各自的许可。本协议不限制你
-依据这些独立许可享有的权利。词典来源及改编说明详见 lexicons/NOTICE.txt。
-特别是 lexicons/wiktionary.tsv.gz 适用 CC BY-SA 4.0，不能对该独立数据
-附加本协议的非商业限制。
+Personal use for research, experiment, and testing for
+the benefit of public knowledge, personal study, private
+entertainment, hobby projects, amateur pursuits, or religious
+observance, without any anticipated commercial application,
+is use for a permitted purpose.
 
-用户自行导入的词书、私人助记、释义及学习记录不因使用本软件而受本协议许可。
-使用者须自行确保有权使用或分发相关内容。
+## Noncommercial Organizations
 
-七、终止与免责
+Use by any charitable organization, educational institution,
+public research organization, public safety or health
+organization, environmental protection organization,
+or government institution is use for a permitted purpose
+regardless of the source of funding or obligations resulting
+from the funding.
 
-如违反本协议，本协议授予你的许可自动终止。除依法享有或另获授权的权利外，
-你须停止使用和分发本软件。终止不影响权利人就此前违约或侵权行为主张权利。
+## Fair Use
 
-在适用法律允许的最大范围内，本软件按现状提供，不附带任何明示或默示保证，
-包括对适用性、数据准确性及不侵权的保证。权利人在适用法律允许的范围内
-不对因使用或无法使用本软件而产生的损失承担责任。
+You may have "fair use" rights for the software under the
+law. These terms do not limit them.
 
-本协议为 LexLedger 项目专用许可，以本中文文本为准。
+## No Other Rights
+
+These terms do not allow you to sublicense or transfer any of
+your licenses to anyone else, or prevent the licensor from
+granting licenses to anyone else.  These terms do not imply
+any other licenses.
+
+## Patent Defense
+
+If you make any written claim that the software infringes or
+contributes to infringement of any patent, your patent license
+for the software granted under these terms ends immediately. If
+your company makes such a claim, your patent license ends
+immediately for work on behalf of your company.
+
+## Violations
+
+The first time you are notified in writing that you have
+violated any of these terms, or done anything with the software
+not covered by your licenses, your licenses can nonetheless
+continue if you come into full compliance with these terms,
+and take practical steps to correct past violations, within
+32 days of receiving notice.  Otherwise, all your licenses
+end immediately.
+
+## No Liability
+
+***As far as the law allows, the software comes as is, without
+any warranty or condition, and the licensor will not be liable
+to you for any damages arising out of these terms or the use
+or nature of the software, under any kind of legal claim.***
+
+## Definitions
+
+The **licensor** is the individual or entity offering these
+terms, and the **software** is the software the licensor makes
+available under these terms.
+
+**You** refers to the individual or entity agreeing to these
+terms.
+
+**Your company** is any legal entity, sole proprietorship,
+or other kind of organization that you work for, plus all
+organizations that have control over, are under the control of,
+or are under common control with that organization.  **Control**
+means ownership of substantially all the assets of an entity,
+or the power to direct its management and policies by vote,
+contract, or otherwise.  Control can be direct or indirect.
+
+**Your licenses** are all the licenses granted to you for the
+software under these terms.
+
+**Use** means anything you do with the software requiring one
+of your licenses.

@@ -2,7 +2,7 @@
 name="lexledger"
 version="0.1.0"
 edition="2021"
-license-file="../LICENSE"
+license="PolyForm-Noncommercial-1.0.0"
 publish=false
 
 [build-dependencies]
