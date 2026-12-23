@@ -1,0 +1,161 @@
+.profile-sync-settings {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 16px;
+  padding-bottom: 18px;
+}
+
+.profile-sync-settings h3,
+.profile-sync-settings summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.profile-sync-settings h3 {
+  font-weight: 650;
+  margin-bottom: 10px;
+}
+
+.profile-sync-settings details {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-top: 8px;
+  min-width: 0;
+}
+
+.profile-sync-settings summary {
+  color: var(--ink);
+  cursor: pointer;
+  font-weight: 600;
+  padding: 9px 11px;
+  list-style: none;
+}
+
+.profile-sync-settings summary::-webkit-details-marker {
+  display: none;
+}
+
+.profile-sync-settings summary::after {
+  color: var(--sub);
+  content: '+';
+  font-size: 16px;
+  font-weight: 400;
+  margin-left: auto;
+}
+
+.profile-sync-settings details[open] > summary::after {
+  content: '−';
+}
+
+.profile-sync-settings summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
+.profile-sync-content,
+.profile-sync-settings fieldset {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+}
+
+.profile-sync-content {
+  padding: 0 11px 12px;
+}
+
+.profile-sync-settings fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.profile-sync-settings .profile-sync-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: var(--sub);
+  font-size: 13px;
+}
+
+.profile-sync-field input,
+.profile-sync-field select,
+.profile-sync-field textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 7px 9px;
+}
+
+.profile-sync-field input[readonly] {
+  background: var(--slot);
+}
+
+.profile-sync-field textarea {
+  resize: vertical;
+  font-family: Consolas, 'Courier New', monospace;
+}
+
+.profile-sync-row,
+.profile-sync-grid {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.profile-sync-row .profile-sync-field,
+.profile-sync-grid .profile-sync-field {
+  flex: 1 1 140px;
+}
+
+.profile-sync-settings fieldset > button,
+.profile-sync-content > button {
+  justify-self: start;
+}
+
+.profile-sync-settings small,
+.profile-sync-settings .profile-sync-hint {
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
+
+.profile-sync-settings .profile-sync-hint,
+.profile-sync-settings .profile-sync-confirm p {
+  margin: 0;
+}
+
+.profile-sync-confirm,
+.profile-sync-warning {
+  background: var(--slot);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 8px 10px;
+}
+
+.profile-sync-settings .profile-sync-warning {
+  align-items: start;
+  color: var(--red);
+  display: flex;
+  gap: 8px;
+}
+
+.profile-sync-warning input {
+  flex: none;
+  margin-top: 4px;
+}
+
+@media (max-width: 480px) {
+  .profile-sync-row,
+  .profile-sync-grid {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .profile-sync-row .profile-sync-field,
+  .profile-sync-grid .profile-sync-field {
+    flex: none;
+  }
+}

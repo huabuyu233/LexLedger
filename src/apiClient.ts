@@ -1,7 +1,9 @@
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { Ledger } from './core/ledger.ts'
 import { desktop, storage } from './storage'
-import { lexicon } from './lexiconAssets'
+import { previewLexicon } from './lexiconAssets'
+import { DesktopLedger } from './desktopLedger'
+export { desktopCall, prepareFile, type Draft } from './desktopLedger'
 export { licenses } from './lexiconAssets'
 export { sources } from './core/lexicon'
 export { actions, defaultShortcuts, type Action } from './core/shortcuts'
@@ -11,7 +13,8 @@ export { dataDirectory, pickDataDirectory, changeDataDirectory } from './storage
 export { parseFile, parseText } from './importers'
 export { normalize, type Word, type Entry } from './core/ledger.ts'
 
-export const db = new Ledger(storage(), lexicon)
+export const native = desktop ? new DesktopLedger() : undefined
+export const db = native ?? new Ledger(storage(), previewLexicon())
 
 export async function initialize() {
   await db.load()

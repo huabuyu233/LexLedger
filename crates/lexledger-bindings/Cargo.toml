@@ -1,0 +1,22 @@
+[package]
+name = "lexledger-bindings"
+version = "0.2.0"
+edition = "2021"
+license = "PolyForm-Noncommercial-1.0.0"
+publish = false
+
+[lib]
+name = "lexledger_bindings"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+lexledger-core = { path = "../lexledger-core" }
+uniffi = { version = "=0.29.4" }
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[[bin]]
+name = "lexledger-bindgen"
+path = "src/bin/bindgen.rs"
+required-features = ["bindgen"]

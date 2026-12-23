@@ -7,11 +7,7 @@ export const pickDataDirectory = () => invoke<string | null>('pick_data_director
 export const changeDataDirectory = (directory: string, existing: boolean) =>
   invoke<void>('change_data_directory', { directory, existing })
 export function storage(): Store {
-  if (desktop)
-    return {
-      read: () => invoke('read_library'),
-      commit: (revision, batch) => invoke('save_library', { revision, batch }),
-    }
+  if (desktop) throw Error('桌面端只允许使用 Rust 核心')
   const transact = createStore('lexledger-v1', 'records')
   return {
     read: () =>

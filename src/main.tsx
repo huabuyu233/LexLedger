@@ -1,6 +1,8 @@
 import { flushSync } from 'react-dom'
 import { useStudyWindow, rowHeight } from './studyWindow'
 import { DataDirectorySettings } from './DataDirectorySettings'
+import { ProfileSyncSettings } from './ProfileSyncSettings'
+import { QuickBrowse } from './QuickBrowse'
 import { createRoot } from 'react-dom/client'
 import {
   useLayoutEffect,
@@ -38,9 +40,16 @@ import {
   ChevronRight,
   Feather,
   ClipboardList,
+  Shuffle,
+  Zap,
+  Download,
 } from 'lucide-react'
 import {
   db,
+  native,
+  desktopCall,
+  prepareFile,
+  type Draft,
   initialize,
   licenses,
   sources,
@@ -59,7 +68,15 @@ import './style.css'
 const root = createRoot(document.getElementById('root')!)
 const when = (t: number) => new Date(t).toLocaleString('zh-CN', { hour12: false })
 const date = (d: Date) => new Date(d).toLocaleDateString('zh-CN')
-function Modal({ close, title, children }: { close: () => void; title: string; children: ReactNode }) {
+function Modal({
+  close,
+  title,
+  children,
+}: {
+  close: () => void
+  title: string
+  children: ReactNode
+}) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     ref.current?.showModal()
@@ -84,6 +101,15 @@ function Modal({ close, title, children }: { close: () => void; title: string; c
   )
 }
 function Importer({ done }: { done: () => void }) {
+  const [draft, setDraft] = useState<Draft>()
+  const [parsing, setParsing] = useState(false)
+  const latest = useRef(0)
+  useEffect(
+    () => () => {
+      if (draft) void desktopCall('discard_import', { draftId: draft.draftId }).catch(() => {})
+    },
+    [draft],
+  )
   const [name, N] = useState(''),
     [content, T] = useState(''),
     [error, E] = useState(''),
@@ -95,15 +121,51 @@ function Importer({ done }: { done: () => void }) {
   })
   const fileRef = useRef<HTMLInputElement>(null)
   const preview = useMemo(() => normalize(input.rows), [input])
-  const logs = useMemo(() => preview.reduce((n, w) => n + (w.anki?.length || 0), 0), [preview])
+  const logs = draft?.logs ?? preview.reduce((n, w) => n + (w.anki?.length || 0), 0)
+  const total = draft?.total ?? preview.length
+  const merged = draft?.merged ?? input.rows.length - preview.length
+  const skipped = draft?.skipped ?? input.skipped
+  const samples =
+    draft?.samples ??
+    preview.slice(0, 3).map((w) => ({ word: w.word, meaning: w.meaning || db.details(w).meaning }))
+  useEffect(() => {
+    if (!native || !content.trim()) return
+    const id = latest.current
+    const timer = setTimeout(() => {
+      desktopCall<Draft>('prepare_text', { text: content })
+        .then((next) => {
+          if (latest.current === id) {
+            setDraft(next)
+            if (next.name) N(next.name)
+          }
+        })
+        .catch((e) => {
+          if (latest.current === id) E(String(e))
+        })
+        .finally(() => {
+          if (latest.current === id) setParsing(false)
+        })
+    }, 120)
+    return () => clearTimeout(timer)
+  }, [content])
   async function read(f?: File) {
     if (!f || busy) return
+    latest.current++
+    setParsing(false)
+    setDraft(undefined)
     B(true)
     E('')
     H(false)
     T('')
     I({ rows: [], skipped: 0 })
     try {
+      if (native) {
+        const data = await prepareFile(f)
+        setDraft(data)
+        I({ rows: [], skipped: 0, file: f.name })
+        N(data.name || f.name.replace(/(?:\.lexledger)?\.[^.]*$/i, ''))
+        return
+      }
       const parsed = await parseFile(f)
       I({ ...parsed, file: f.name })
       N(f.name.replace(/\.[^.]*$/, ''))
@@ -117,6 +179,13 @@ function Importer({ done }: { done: () => void }) {
     T(s)
     E('')
     H(false)
+    if (native) {
+      latest.current++
+      setDraft(undefined)
+      setParsing(!!s.trim())
+      I({ rows: [], skipped: 0 })
+      return
+    }
     try {
       I({ rows: parseText(s), skipped: 0 })
     } catch {
@@ -127,10 +196,13 @@ function Importer({ done }: { done: () => void }) {
   async function save() {
     B(true)
     try {
-      await db.add(
-        name || '我的词书 ' + (db.books.length + 1),
-        include ? preview : preview.map((w) => ({ ...w, anki: undefined })),
-      )
+      if (native && draft)
+        await native.commit(draft.draftId, name || '我的词书 ' + (db.books.length + 1), include)
+      else if ('add' in db)
+        await db.add(
+          name || '我的词书 ' + (db.books.length + 1),
+          include ? preview : preview.map((w) => ({ ...w, anki: undefined })),
+        )
       done()
     } catch (e) {
       E(String(e))
@@ -182,15 +254,17 @@ function Importer({ done }: { done: () => void }) {
           />
         </label>
       </div>
-      <p className="hint">表格首行可用「单词、释义、音标、助记、章节」作列名。纯文本用 # 标记章节。</p>
-      {!!preview.length && (
+      <p className="hint">
+        表格首行可用「单词、释义、音标、助记、章节」作列名。纯文本用 # 标记章节。
+      </p>
+      {!!total && (
         <div className="preview">
-          <strong>预览 · {preview.length} 词</strong>　合并 {input.rows.length - preview.length} 条重复项
-          {input.skipped > 0 && '，跳过 ' + input.skipped + ' 条'}
-          {preview.slice(0, 3).map((w) => (
-            <div key={w.key}>
+          <strong>预览 · {total} 词</strong>　合并 {merged} 条重复项
+          {skipped > 0 && '，跳过 ' + skipped + ' 条'}
+          {samples.map((w) => (
+            <div key={w.word}>
               <b>{w.word}</b>
-              <span>{w.meaning || db.details(w).meaning || '暂无释义'}</span>
+              <span>{w.meaning || '暂无释义'}</span>
             </div>
           ))}
           {logs > 0 && (
@@ -201,7 +275,7 @@ function Importer({ done }: { done: () => void }) {
           )}
         </div>
       )}
-      {(error || (input.file && !preview.length)) && (
+      {(error || ((input.file || draft) && !total)) && (
         <p className="error">{error || '没有可导入的词条，请检查英文列或卡片内容。'}</p>
       )}
       <div className="actions">
@@ -214,7 +288,7 @@ function Importer({ done }: { done: () => void }) {
             placeholder={'我的词书 ' + (db.books.length + 1)}
           />
         </label>
-        <button className="primary" disabled={busy || !preview.length} onClick={save}>
+        <button className="primary" disabled={busy || parsing || !total} onClick={save}>
           新建词书 <ArrowRight />
         </button>
       </div>
@@ -442,7 +516,9 @@ function KeySettings() {
               db.setShortcuts(keys)
               setEditing(null)
               setMessage(
-                other ? '已交换「' + keyLabels[action] + '」和「' + keyLabels[other] + '」的按键' : '',
+                other
+                  ? '已交换「' + keyLabels[action] + '」和「' + keyLabels[other] + '」的按键'
+                  : '',
               )
             }}
           >
@@ -458,17 +534,27 @@ function KeySettings() {
     </section>
   )
 }
-function changeMode(study: boolean, animated: boolean) {
-  const commit = () => (study ? db.start() : db.end())
+function changeMode(study: boolean, animated: boolean, mode: 'main' | 'shuffled' = 'main') {
+  const commit = async () => {
+    if (native) {
+      if (study) await native.start(undefined, mode)
+      else await native.end()
+      flushSync(() => db.onChange())
+    } else
+      flushSync(() => {
+        if (study) db.start()
+        else db.end()
+      })
+  }
   if (!animated || !document.startViewTransition) {
     commit()
     return
   }
   const html = document.documentElement
   html.dataset.switching = study ? 'study' : 'browse'
-  const transition = document.startViewTransition(() => flushSync(commit))
+  const transition = document.startViewTransition(commit)
   transition.finished.finally(() => {
-    if (!!db.session === study) delete html.dataset.switching
+    delete html.dataset.switching
   })
 }
 
@@ -491,6 +577,24 @@ function Study({
   const word = q && book.words[q.index]
   const view = useStudyWindow(animated, jump)
   const cursor = s.past.length
+  const shuffled = native?.session?.mode === 'shuffled'
+  const windowStart = Math.floor(view.start / 20) * 20
+  useEffect(() => {
+    if (!native) return
+    let active = true
+    native
+      .window(windowStart, Math.max(60, view.end - windowStart + 20))
+      .then(() => {
+        if (active) db.onChange()
+      })
+      .catch((e) => {
+        db.error = String(e)
+        db.onChange()
+      })
+    return () => {
+      active = false
+    }
+  }, [s, windowStart, db.accent])
   const chapterNumbers = useMemo(() => new Map(units.map((u, i) => [u, i + 1])), [units])
   const [focusNote, requestNote] = useState(false)
   useLayoutEffect(() => {
@@ -541,15 +645,19 @@ function Study({
     return () => window.removeEventListener('keydown', keys)
   }, [word, cursor, animated, view.current, view.extent])
   const phase = !q
-    ? '本轮完成'
-    : q.practice
-      ? '错词回炉'
-      : db.details(word).card
-        ? '到期复习'
-        : '学习新词'
+    ? shuffled && !cursor
+      ? '还没有可抽查的词'
+      : '本轮完成'
+    : shuffled
+      ? '乱序抽查'
+      : q.practice
+        ? '错词回炉'
+        : db.details(word).card
+          ? '到期复习'
+          : '学习新词'
   return (
     <>
-      <div className="toolbar">
+      <div className="toolbar study-toolbar">
         <strong>
           {phase} · 剩余 {s.queue.length}
         </strong>
@@ -599,7 +707,10 @@ function Study({
                 className="study-item"
                 key={pos + '-' + item.index}
                 data-pos={pos}
-                style={{ top: view.offsets[pos], height: view.offsets[pos + 1] - view.offsets[pos] }}
+                style={{
+                  top: view.offsets[pos],
+                  height: view.offsets[pos + 1] - view.offsets[pos],
+                }}
               >
                 {unit && (
                   <div className="chapter-label">
@@ -620,7 +731,7 @@ function Study({
           })}
           {!q && (
             <div className="finish" style={{ top: view.current }}>
-              本轮已完成
+              {shuffled && !cursor ? '先在主线学习一些单词，再来乱序抽查。' : '本轮已完成'}
               <button className="primary" onClick={() => changeMode(false, animated)}>
                 返回词表
               </button>
@@ -653,6 +764,15 @@ function Head() {
 }
 function App() {
   const [dataBusy, setDataBusy] = useState(false)
+  const [quick, setQuick] = useState(false)
+  const [nativePage, setNativePage] = useState<{
+    book: typeof db.book
+    items: { w: Word; i: number }[]
+    total: number
+  }>()
+  const [loading, setLoading] = useState(false)
+  const [readError, setReadError] = useState('')
+  const [requestKey, retryRead] = useReducer((n) => n + 1, 0)
   const [, refresh] = useReducer((n) => n + 1, 0)
   const [dialog, D] = useState<'import' | 'settings' | Word | null>(null),
     [chapter, C] = useState(''),
@@ -663,8 +783,10 @@ function App() {
     [studyFold, setStudyFold] = useState(true),
     [jump, setJump] = useState<{ unit: string } | null>(null)
   const studying = !!db.session
-  const fold = studying ? studyFold : browseFold
-  const [reduced, setReduced] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const fold = quick || (studying ? studyFold : browseFold)
+  const [reduced, setReduced] = useState(
+    () => matchMedia('(prefers-reduced-motion: reduce)').matches,
+  )
   useEffect(() => {
     const media = matchMedia('(prefers-reduced-motion: reduce)')
     const update = () => setReduced(media.matches)
@@ -677,7 +799,8 @@ function App() {
     words = book?.words || []
   const units = useMemo(() => Array.from(new Set(words.map((w) => w.unit))), [book])
   const summary = useMemo(() => {
-    if (db.session) return { fresh: db.session.fresh, due: db.session.queue.length - db.session.fresh }
+    if (db.session)
+      return { fresh: db.session.fresh, due: db.session.queue.length - db.session.fresh }
     const plan = db.plan()
     return { fresh: plan.fresh.length, due: plan.due.length + plan.practice.length }
   }, [book, db.session, db.hour, db.version])
@@ -685,7 +808,7 @@ function App() {
   const all = search.trim() || filter !== '全部'
   const list = useMemo(
     () =>
-      studying
+      studying || desktop
         ? []
         : words
             .map((w, i) => ({ w, i }))
@@ -705,8 +828,54 @@ function App() {
             }),
     [book, filter, current, search, db.version, studying],
   )
-  const pages = Math.max(1, Math.ceil(list.length / 80)),
+  useEffect(() => {
+    if (!native || !book || studying || quick) return
+    const controller = new AbortController()
+    setReadError('')
+    setLoading(true)
+    const timer = setTimeout(
+      () => {
+        native!
+          .page(
+            {
+              query: search,
+              chapter: all ? undefined : current,
+              filter:
+                ({ 标星: 'starred', 已斩: 'cut', 错词: 'wrong' } as Record<string, string>)[
+                  filter
+                ] ?? 'all',
+              offset: page * 80,
+              limit: 80,
+            },
+            controller.signal,
+          )
+          .then((result) => {
+            if (!result) return
+            if (page > 0 && page * 80 >= result.total) {
+              P(Math.max(0, Math.ceil(result.total / 80) - 1))
+              return
+            }
+            setNativePage({ book, ...result })
+          })
+          .catch((e) => {
+            if (!controller.signal.aborted) setReadError(String(e))
+          })
+          .finally(() => {
+            if (!controller.signal.aborted) setLoading(false)
+          })
+      },
+      search ? 100 : 0,
+    )
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [book, studying, quick, current, filter, search, page, db.version, requestKey])
+  const pageData = nativePage?.book === book ? nativePage : undefined
+  const total = desktop ? (pageData?.total ?? 0) : list.length
+  const pages = Math.max(1, Math.ceil(total / 80)),
     pn = Math.min(page, pages - 1)
+  const visible = desktop ? (pageData?.items ?? []) : list.slice(pn * 80, pn * 80 + 80)
   const area = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (area.current) area.current.scrollTop = 0
@@ -721,6 +890,27 @@ function App() {
   }
 
   const chosen = typeof dialog === 'object' && dialog ? db.details(dialog) : null
+  async function openSettings() {
+    await db.flush()
+    if (!db.error) D('settings')
+  }
+  async function download(bookOnly: boolean) {
+    try {
+      const content = bookOnly
+        ? JSON.stringify(await desktopCall('export_book', { bookId: book!.id }), null, 2)
+        : await db.exportData()
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(new Blob([content], { type: 'application/json' }))
+      a.download = bookOnly
+        ? book!.name.replace(/[\\/:*?"<>|]/g, '_') + '.lexledger.json'
+        : 'LexLedger-data.json'
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000)
+    } catch (e) {
+      setReadError(String(e))
+      D(null)
+    }
+  }
   return (
     <div
       className={
@@ -794,7 +984,7 @@ function App() {
           </div>
         )}
         <div className="bottom">
-          <button onClick={() => D('settings')}>
+          <button onClick={openSettings}>
             <Settings2 />
             学习设置
           </button>
@@ -805,21 +995,32 @@ function App() {
       </nav>
       <main>
         <header className="top">
-          <button
-            aria-expanded={!fold}
-            title="收起或展开目录"
-            onClick={() => (studying ? setStudyFold(!fold) : setBrowseFold(!fold))}
-          >
-            <PanelLeft />
-          </button>
+          {!quick && (
+            <button
+              aria-expanded={!fold}
+              title="收起或展开目录"
+              onClick={() => (studying ? setStudyFold(!fold) : setBrowseFold(!fold))}
+            >
+              <PanelLeft />
+            </button>
+          )}
           <h1>{book ? book.name : '单词簿'}</h1>
           {book && (
             <>
               <span>{words.length} 词</span>
               <div className="right">
-                {summary.due} 待复习　{summary.fresh} 未学
+                {quick
+                  ? '极速过词'
+                  : native?.session?.mode === 'shuffled'
+                    ? '乱序抽查'
+                    : summary.due + ' 待复习　' + summary.fresh + ' 未学'}
               </div>
-              {db.session ? (
+              {quick ? (
+                <button className="primary" onClick={() => setQuick(false)}>
+                  <LogOut />
+                  退出速刷 <kbd>Esc</kbd>
+                </button>
+              ) : db.session ? (
                 <button
                   className="primary mode-switch"
                   key="exit"
@@ -828,17 +1029,38 @@ function App() {
                   <LogOut /> 退出背诵 <kbd>Esc</kbd>
                 </button>
               ) : (
-                <button
-                  className="primary mode-switch"
-                  key="start"
-                  onClick={() => {
-                    setJump(null)
-                    setStudyFold(true)
-                    changeMode(true, animated)
-                  }}
-                >
-                  开始背诵 <ArrowRight />
-                </button>
+                <>
+                  {desktop && (
+                    <div className="extra-modes">
+                      <button
+                        title="打乱已学词，忘记的词回到主线"
+                        onClick={() => {
+                          setJump(null)
+                          setStudyFold(true)
+                          changeMode(true, animated, 'shuffled')
+                        }}
+                      >
+                        <Shuffle />
+                        乱序抽查
+                      </button>
+                      <button title="只记录浏览位置，不计入打卡" onClick={() => setQuick(true)}>
+                        <Zap />
+                        速刷
+                      </button>
+                    </div>
+                  )}
+                  <button
+                    className="primary mode-switch"
+                    key="start"
+                    onClick={() => {
+                      setJump(null)
+                      setStudyFold(true)
+                      changeMode(true, animated)
+                    }}
+                  >
+                    开始背诵 <ArrowRight />
+                  </button>
+                </>
               )}
             </>
           )}
@@ -846,8 +1068,14 @@ function App() {
         </header>
         {db.error && (
           <div className="error" role="alert">
-            保存失败，请先导出备份。{db.error}
+            操作未完成。{db.error}
             <button onClick={() => db.flush()}>重试</button>
+          </div>
+        )}
+        {readError && (
+          <div className="error" role="alert">
+            {readError}
+            <button onClick={retryRead}>重新读取</button>
           </div>
         )}
         {!book ? (
@@ -862,10 +1090,12 @@ function App() {
             </div>
             <Importer done={() => reset()} />
           </div>
+        ) : quick ? (
+          <QuickBrowse bookId={book.id} close={() => setQuick(false)} />
         ) : db.session ? (
           <Study
             show={show}
-            openSettings={() => D('settings')}
+            openSettings={openSettings}
             animated={animated}
             units={units}
             jump={jump}
@@ -873,8 +1103,10 @@ function App() {
         ) : (
           <>
             <div className="toolbar">
-              <strong>{all ? '全书' : current}</strong>
-              <span>{list.length} 词</span>
+              <div className="toolbar-context">
+                <strong title={all ? '全书' : current}>{all ? '全书' : current}</strong>
+                <span>{total} 词</span>
+              </div>
               <div className="tabs">
                 {['全部', '标星', '错词', '已斩'].map((t) => (
                   <button
@@ -905,10 +1137,10 @@ function App() {
             </div>
             <Head />
             <div className="scroll" ref={area} key={JSON.stringify([book.id, current, filter, pn])}>
-              {list.slice(pn * 80, pn * 80 + 80).map(({ w, i }) => (
+              {visible.map(({ w, i }) => (
                 <Row key={book.id + i} w={w} i={i} revision={rowState(w)} show={show} />
               ))}
-              {!list.length && (
+              {!total && !loading && !readError && (
                 <div className="finish">
                   没有匹配的单词 <button onClick={() => reset()}>返回章节</button>
                 </div>
@@ -942,77 +1174,83 @@ function App() {
             if (!dataBusy) D(null)
           }}
         >
-          {desktop && <DataDirectorySettings onBusy={setDataBusy} />}
-          <KeySettings />
-          <label className="motion-choice">
-            界面动效
-            <select
-              aria-label="界面动效"
-              value={db.motion}
-              onChange={(e) => db.setMotion(e.target.value as typeof db.motion)}
-            >
-              <option value="on">开启</option>
-              <option value="system">跟随系统</option>
-              <option value="off">关闭</option>
-            </select>
-          </label>
-          <label className="accent-selector">
-            音标偏好
-            <select
-              aria-label="音标偏好"
-              value={db.accent}
-              onChange={(e) => db.setAccent(e.target.value === 'uk' ? 'uk' : 'us')}
-            >
-              <option value="us">美式英语 · US</option>
-              <option value="uk">英式英语 · UK</option>
-            </select>
-          </label>
-          <p>
-            词表和背诵共用此设置。「估」为规则推算，「原」为词书自带的未分类音标。点打卡历史可对照两种音标。
-          </p>
-          <label>
-            每日换日时间　
-            <select value={db.hour} onChange={(e) => db.preferences(+e.target.value, db.dark)}>
-              {Array.from({ length: 24 }, (_, i) => (
-                <option key={i} value={i}>
-                  {i}:00
-                </option>
+          {desktop && !studying && <ProfileSyncSettings onBusy={setDataBusy} />}
+          <fieldset className="settings-options" disabled={dataBusy}>
+            {desktop && !studying && <DataDirectorySettings onBusy={setDataBusy} />}
+            <KeySettings />
+            <label className="motion-choice">
+              界面动效
+              <select
+                aria-label="界面动效"
+                value={db.motion}
+                onChange={(e) => db.setMotion(e.target.value as typeof db.motion)}
+              >
+                <option value="on">开启</option>
+                <option value="system">跟随系统</option>
+                <option value="off">关闭</option>
+              </select>
+            </label>
+            <label className="accent-selector">
+              音标偏好
+              <select
+                aria-label="音标偏好"
+                value={db.accent}
+                onChange={(e) => db.setAccent(e.target.value === 'uk' ? 'uk' : 'us')}
+              >
+                <option value="us">美式英语 · US</option>
+                <option value="uk">英式英语 · UK</option>
+              </select>
+            </label>
+            <p>
+              词表和背诵共用此设置。「估」为规则推算，「原」为词书自带的未分类音标。点打卡历史可对照两种音标。
+            </p>
+            <label>
+              每日换日时间　
+              <select value={db.hour} onChange={(e) => db.preferences(+e.target.value, db.dark)}>
+                {Array.from({ length: 24 }, (_, i) => (
+                  <option key={i} value={i}>
+                    {i}:00
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p>
+              先复习到期词，再按书中顺序学习新词。按「斩」后，所有词书都会跳过这个词。复活会重置各书的记忆曲线，保留历史。
+            </p>
+            <p>清空手动释义可恢复原义。星标按书保存。</p>
+            <p>
+              {desktop ? '桌面版 · 本机 SQLite' : '浏览器版 · 本浏览器的 IndexedDB'}
+              ，与其他版本不互通。
+            </p>
+            <div className="export-options">
+              {desktop && book && (
+                <button className="add" onClick={() => download(true)}>
+                  <Download />
+                  导出当前词书
+                </button>
+              )}
+              <button className="add" onClick={() => download(false)}>
+                {desktop ? '导出当前用户数据副本' : '导出全部数据副本'}
+              </button>
+            </div>
+            {desktop && book && (
+              <p>词书为 UTF-8 JSON 格式，仅含章节与原书词条，不含私人助记、修改和记录。</p>
+            )}
+            <details className="licenses">
+              <summary>离线词库与使用许可</summary>
+              <pre>{licenses.notice}</pre>
+              {[
+                ['CMUdict', licenses.cmu],
+                ['MFA · CC BY 4.0', licenses.mfa],
+                ['维基词典 · CC BY-SA 4.0', licenses.wiki],
+              ].map(([title, body]) => (
+                <details key={title}>
+                  <summary>{title}</summary>
+                  <pre>{body}</pre>
+                </details>
               ))}
-            </select>
-          </label>
-          <p>
-            先复习到期词，再按书中顺序学习新词。按「斩」后，所有词书都会跳过这个词。复活会重置各书的记忆曲线，保留历史。
-          </p>
-          <p>清空手动释义可恢复原义。星标按书保存。</p>
-          <p>
-            {desktop ? '桌面版 · 本机 SQLite' : '浏览器版 · 本浏览器的 IndexedDB'}，与其他版本不互通。
-          </p>
-          <button
-            className="add"
-            onClick={() => {
-              const a = document.createElement('a')
-              a.href = URL.createObjectURL(new Blob([db.exportData()], { type: 'application/json' }))
-              a.download = 'LexLedger-data.json'
-              a.click()
-              setTimeout(() => URL.revokeObjectURL(a.href), 2000)
-            }}
-          >
-            导出全部数据副本
-          </button>
-          <details className="licenses">
-            <summary>离线词库与使用许可</summary>
-            <pre>{licenses.notice}</pre>
-            {[
-              ['CMUdict', licenses.cmu],
-              ['MFA · CC BY 4.0', licenses.mfa],
-              ['维基词典 · CC BY-SA 4.0', licenses.wiki],
-            ].map(([title, body]) => (
-              <details key={title}>
-                <summary>{title}</summary>
-                <pre>{body}</pre>
-              </details>
-            ))}
-          </details>
+            </details>
+          </fieldset>
         </Modal>
       )}
       {chosen && dialog && typeof dialog === 'object' && (

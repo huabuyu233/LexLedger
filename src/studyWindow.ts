@@ -14,7 +14,7 @@ function indexRows(s: Session, words: { unit: string }[]) {
   const add = ({ index, practice }: Session['queue'][number]) => {
     const unit = words[index].unit
     const pos = offsets.length - 1
-    const heading = (!practice || !last) && unit !== last
+    const heading = !('mode' in s && s.mode==='shuffled') && (!practice || !last) && unit !== last
     if (heading) {
       last = unit
       headings.set(pos, unit)

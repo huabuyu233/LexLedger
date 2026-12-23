@@ -58,7 +58,11 @@ async function run(check) {
     await check(page)
     execFileSync(
       'pwsh.exe',
-      ['-NoProfile', '-Command', 'if(!(Get-Process -Id ' + child.pid + ').CloseMainWindow()){exit 1}'],
+      [
+        '-NoProfile',
+        '-Command',
+        'if(!(Get-Process -Id ' + child.pid + ').CloseMainWindow()){exit 1}',
+      ],
       { windowsHide: true },
     )
     await Promise.race([
@@ -69,7 +73,8 @@ async function run(check) {
     ])
     assert.equal(child.exitCode, 0)
   } catch (err) {
-    if (page && !page.isClosed()) console.log((await page.locator('body').innerText()).slice(0, 450))
+    if (page && !page.isClosed())
+      console.log((await page.locator('body').innerText()).slice(0, 450))
     throw err
   } finally {
     await browser?.close()
@@ -96,6 +101,7 @@ await run(async (page) => {
 })
 await run(async (page) => {
   await page.getByText('开始背诵').waitFor()
+  await page.getByLabel('bank助记').waitFor()
   assert.equal(await page.getByLabel('bank助记').inputValue(), '跨进程持久化')
   assert.equal(await page.getByLabel('bank释义').inputValue(), '银行、岸')
   assert.equal(await page.locator('.read .good').count(), 1)
@@ -106,7 +112,9 @@ await run(async (page) => {
   await page.getByText('开始背诵').waitFor()
   await page.waitForFunction(() => !document.documentElement.dataset.switching)
   assert.ok(
-    await page.evaluate(() => window.modeAnimations.filter((name) => name === 'page-in').length >= 2),
+    await page.evaluate(
+      () => window.modeAnimations.filter((name) => name === 'page-in').length >= 2,
+    ),
   )
   await page.getByText('学习设置', { exact: true }).click()
   await page.getByLabel('音标偏好').selectOption('uk')
@@ -121,7 +129,10 @@ await run(async (page) => {
   await page.getByLabel('音标偏好').selectOption('us')
   const path = page.getByLabel('学习数据目录', { exact: true })
   await path.fill(resolve(dir, '迁移后的数据'))
-  await Promise.all([page.waitForEvent('load'), page.getByText('迁移当前数据', { exact: true }).click()])
+  await Promise.all([
+    page.waitForEvent('load'),
+    page.getByText('迁移当前数据', { exact: true }).click(),
+  ])
   await page.getByText('开始背诵').waitFor()
   assert.equal(await page.getByLabel('bank助记').inputValue(), '跨进程持久化')
   assert.ok(existsSync(resolve(dir, '迁移后的数据', 'user_data.db')))
@@ -131,7 +142,9 @@ await run(async (page) => {
   assert.equal(await page.getByLabel('bank助记').inputValue(), '跨进程持久化')
   await page.getByText('学习设置', { exact: true }).click()
   const path = page.getByLabel('学习数据目录', { exact: true })
-  await page.waitForFunction(() => !!document.querySelector('input[aria-label="学习数据目录"]')?.value)
+  await page.waitForFunction(
+    () => !!document.querySelector('input[aria-label="学习数据目录"]')?.value,
+  )
   assert.equal(await path.inputValue(), resolve(dir, '迁移后的数据'))
   await path.fill(resolve(dir, 'data'))
   await page.getByText('迁移当前数据', { exact: true }).click()
@@ -140,12 +153,88 @@ await run(async (page) => {
   await page.getByText('取消', { exact: true }).click()
   assert.equal(await path.inputValue(), resolve(dir, 'data'))
   await page.getByText('打开已有数据', { exact: true }).click()
-  await Promise.all([page.waitForEvent('load'), page.getByText('确认打开', { exact: true }).click()])
+  await Promise.all([
+    page.waitForEvent('load'),
+    page.getByText('确认打开', { exact: true }).click(),
+  ])
   await page.getByText('开始背诵').waitFor()
   assert.equal(await page.getByLabel('bank助记').inputValue(), '跨进程持久化')
   await page.getByText('学习设置', { exact: true }).click()
-  await page.waitForFunction(() => !!document.querySelector('input[aria-label="学习数据目录"]')?.value)
+  await page.waitForFunction(
+    () => !!document.querySelector('input[aria-label="学习数据目录"]')?.value,
+  )
   assert.equal(await path.inputValue(), resolve(dir, 'data'))
   await page.keyboard.press('Escape')
 })
 console.log('PASS desktop restart, SQLite persistence and data directory migration')
+await run(async (page) => {
+  assert.ok(existsSync(resolve(dir, 'data', 'base_lexicon.db')))
+  const click = (text) => page.getByText(text, { exact: true }).first().click()
+  await page.getByLabel('bank助记').waitFor()
+  await click('速刷')
+  await page.locator('.speed-strip strong', { hasText: 'bank' }).waitFor()
+  await page.keyboard.press('Space')
+  await page.locator('.speed-answer', { hasText: '跨进程持久化' }).waitFor()
+  await page.keyboard.press('ArrowRight')
+  await page.locator('.speed-strip strong', { hasText: 'other' }).waitFor()
+  await page.screenshot({ path: '.local/windows-quick.png' })
+  await page.keyboard.press('Escape')
+  await click('速刷')
+  await page.locator('.speed-strip strong', { hasText: 'other' }).waitFor()
+  await page.keyboard.press('Escape')
+  await click('乱序抽查')
+  await page.locator('.active[data-word=bank]').waitFor()
+  await page.keyboard.press('q')
+  await page.locator('.answer .bad').waitFor()
+  await page.getByRole('button', { name: /退出背诵/ }).click()
+  await page.getByLabel('bank助记').waitFor()
+  await page.locator('.read[data-word=bank]').getByTitle('标星', { exact: true }).click()
+  await page.locator('.read[data-word=bank]').getByTitle('取消标星').waitFor()
+  const xs = () =>
+    page
+      .locator('.tabs button')
+      .evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().x))
+  const positions = await xs()
+  await click('标星')
+  await page.locator('.toolbar-context span', { hasText: '1 词' }).waitFor()
+  assert.deepEqual(await xs(), positions)
+  await click('全部')
+  await page.getByLabel('other助记').waitFor()
+  await click('导入词书')
+  await page
+    .locator('dialog input[type=file]')
+    .setInputFiles({
+      name: 'native.tsv',
+      mimeType: 'text/plain',
+      buffer: Buffer.from(
+        'word\tmeaning\tunit\nwater\t水\tUnit 01 - Lesson 01\nwater\t水域\tUnit 02\nriver\t河\tUnit 02',
+      ),
+    })
+  await page.locator('.preview strong', { hasText: '2 词' }).waitFor()
+  await click('新建词书')
+  await page.getByLabel('water释义').waitFor()
+  assert.equal(await page.getByLabel('water释义').inputValue(), '水、水域')
+  await page.screenshot({ path: '.local/windows-browse.png' })
+  await click('学习设置')
+  await page.locator('summary', { hasText: '手动同步' }).click()
+  await page.getByLabel('WebDAV 专用目录地址').fill('http://127.0.0.1:1/dav')
+  await page.getByText(/我了解 HTTP/).waitFor()
+  await page.getByLabel('同步方式').selectOption('sftp')
+  await page.getByLabel('认证方式').selectOption('key')
+  await page.getByLabel('私钥口令').waitFor()
+  await page.locator('summary', { hasText: '手动同步' }).click()
+  await page.locator('summary', { hasText: '创建档案或配对其他设备' }).click()
+  await page.getByLabel('档案名称').fill('第二位用户')
+  await page.getByRole('button', { name: '创建档案', exact: true }).click()
+  await page.getByText(/档案已创建/).waitFor()
+  await click('切换')
+  await Promise.all([page.waitForEvent('load'), click('确认切换')])
+  await page.getByText('导入第一本词书').waitFor()
+  await click('学习设置')
+  await page.getByText('当前档案 第二位用户').waitFor()
+  await page.getByLabel('选择档案').selectOption({ index: 0 })
+  await click('切换')
+  await Promise.all([page.waitForEvent('load'), click('确认切换')])
+  await page.getByLabel('water释义').waitFor()
+})
+console.log('PASS native import, quick resume, shuffle, filters, profiles and sync settings')

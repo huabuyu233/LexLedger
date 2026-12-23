@@ -1,6 +1,6 @@
 [package]
 name="lexledger"
-version="0.1.1"
+version="0.1.2"
 edition="2021"
 license="PolyForm-Noncommercial-1.0.0"
 publish=false
@@ -9,9 +9,12 @@ publish=false
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+lexledger-core = { path = "../crates/lexledger-core" }
 tauri = { version = "2", features = ["custom-protocol"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde_json = "1"
 tauri-plugin-dialog = "2.9.0"
+[dev-dependencies]
+tempfile="3"
 [profile.dev]
 debug = 0

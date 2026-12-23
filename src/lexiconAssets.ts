@@ -13,5 +13,7 @@ function bytes(url: string) {
   for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i)
   return arr
 }
-export const lexicon = new Lexicon(vocab, bytes(phonetics), bytes(supplement))
+export function previewLexicon() {
+  return new Lexicon(vocab, bytes(phonetics), bytes(supplement))
+}
 export const licenses = { notice, cmu, mfa, wiki }

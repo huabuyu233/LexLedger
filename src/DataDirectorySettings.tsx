@@ -86,7 +86,9 @@ export function DataDirectorySettings({ onBusy }: { onBusy: (busy: boolean) => v
       </div>
       {confirmExisting && (
         <div className="directory-confirm">
-          <p>切换后使用所选目录的学习记录，当前目录的数据仍会保留。</p>
+          <p>
+            将使用所选目录的学习记录，当前目录仍会保留。旧版数据库会先备份再升级，升级后不能用旧版写入。试用时请打开旧数据的副本。
+          </p>
           <div className="directory-actions">
             <button className="primary" disabled={busy} onClick={() => apply(true)}>
               确认打开

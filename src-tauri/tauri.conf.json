@@ -1,6 +1,6 @@
 {
   "productName": "LexLedger",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "identifier": "app.lexledger.desktop",
   "build": {
     "frontendDist": "../dist"
@@ -27,6 +27,7 @@
     "useLocalToolsDir": true,
     "resources": {
       "../LICENSE": "LICENSE",
+      "../crates/lexledger-core/TS-FSRS-LICENSE.txt": "TS-FSRS-LICENSE.txt",
       "../lexicons/NOTICE.txt": "lexicons/NOTICE.txt",
       "../lexicons/LICENSE-CMUdict.txt": "lexicons/LICENSE-CMUdict.txt",
       "../lexicons/LICENSE-MFA.txt": "lexicons/LICENSE-MFA.txt",

@@ -1,32 +1,52 @@
 #![windows_subsystem = "windows"]
 mod data_location;
-mod store;
 use data_location::DataLocation;
+use lexledger_core::service::Request;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 #[tauri::command]
-fn read_library(
-    db: State<'_, Mutex<DataLocation>>,
-) -> Result<(i64, Vec<(String, String)>), String> {
-    db.lock()
-        .map_err(|e| e.to_string())?
-        .library
-        .read()
-        .map_err(|e| e.to_string())
+async fn core_call(app: AppHandle, request: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<Mutex<DataLocation>>();
+        let mut location = db.lock().map_err(|_| "学习数据暂不可用")?;
+        Ok(location.core.call_json(&request))
+    })
+    .await
+    .map_err(|_| "后台任务失败")?
 }
+
+// Binary upload keeps a large APKG out of a JSON array of numbers.
 #[tauri::command]
-fn save_library(
-    db: State<'_, Mutex<DataLocation>>,
-    revision: i64,
-    batch: Vec<(String, String)>,
-) -> Result<i64, String> {
-    db.lock()
-        .map_err(|e| e.to_string())?
-        .library
-        .commit(revision, batch)
+async fn prepare_file(
+    app: AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let extension = request
+        .headers()
+        .get("x-lexledger-extension")
+        .and_then(|v| v.to_str().ok())
+        .ok_or("未提供文件格式")?
+        .to_owned();
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("无法读取文件".into());
+    };
+    let content = bytes.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<Mutex<DataLocation>>();
+        let mut location = db.lock().map_err(|_| "学习数据暂不可用")?;
+        location
+            .core
+            .call(Request::PrepareFile {
+                name: format!("import.{extension}"),
+                content,
+            })
+            .map_err(|e| e.message)
+    })
+    .await
+    .map_err(|_| "导入失败")?
 }
 
 #[tauri::command]
@@ -106,8 +126,8 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            read_library,
-            save_library,
+            core_call,
+            prepare_file,
             data_directory,
             pick_data_directory,
             change_data_directory

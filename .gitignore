@@ -1,6 +1,7 @@
 node_modules/
 dist/
 src-tauri/target/
+crates/**/target/
 src-tauri/gen/
 .tmp/
 *.db
@@ -38,3 +39,9 @@ __pycache__/
 *.pyc
 Thumbs.db
 .DS_Store
+android/.gradle/
+android/.kotlin/
+android/**/build/
+android/local.properties
+*.jks
+*.keystore

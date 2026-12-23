@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][ValidateSet("setup","build","web","desktop","test","cargo","npm","node","dev","release","installer")][string]$Task,[Parameter(ValueFromRemainingArguments=$true)][string[]]$Options)
+param([Parameter(Mandatory=$true)][ValidateSet("setup","build","web","desktop","test","cargo","npm","node","dev","release","installer","preview")][string]$Task,[Parameter(ValueFromRemainingArguments=$true)][string[]]$Options)
 $ErrorActionPreference="Stop"
 Set-Location $PSScriptRoot
 $work=Join-Path $PSScriptRoot ".local"
@@ -17,6 +17,17 @@ New-Item -ItemType Directory -Force -Path $env:TEMP,$env:CARGO_HOME,$env:npm_con
 switch($Task){
   "setup" {npm.cmd ci}
   "web" {npm.cmd run build}
+  "preview" {
+    npm.cmd run build
+    if ($LASTEXITCODE) {exit $LASTEXITCODE}
+    npm.cmd exec -- tauri build --ci --bundles nsis --config src-tauri/preview.conf.json -- --locked --offline
+    if ($LASTEXITCODE) {exit $LASTEXITCODE}
+    $config=Get-Content -LiteralPath src-tauri/preview.conf.json -Raw | ConvertFrom-Json
+    $file="$($config.productName)_$($config.version)_x64-setup.exe"
+    $output=Join-Path $PSScriptRoot "release/preview"
+    New-Item -ItemType Directory -Force -Path $output | Out-Null
+    Copy-Item -LiteralPath "$work/target/release/bundle/nsis/$file" -Destination $output -Force
+  }
   "installer" {
     npm.cmd run build
     if ($LASTEXITCODE) {exit $LASTEXITCODE}
@@ -37,6 +48,7 @@ switch($Task){
     New-Item -ItemType Directory -Force -Path "$PSScriptRoot/release" | Out-Null
     Copy-Item -LiteralPath "$work/target/release/lexledger.exe" -Destination "$PSScriptRoot/release/单词簿.exe" -Force
     Copy-Item -LiteralPath "$PSScriptRoot/LICENSE" -Destination "$PSScriptRoot/release/LICENSE" -Force
+    Copy-Item -LiteralPath "$PSScriptRoot/crates/lexledger-core/TS-FSRS-LICENSE.txt" -Destination "$PSScriptRoot/release" -Force
     New-Item -ItemType Directory -Force -Path "$PSScriptRoot/release/lexicons" | Out-Null
     Get-ChildItem -LiteralPath "$PSScriptRoot/lexicons" -File | Where-Object { $_.Name -eq "NOTICE.txt" -or $_.Name -like "LICENSE-*.txt" -or $_.Name -like "*.tsv.gz" } | Copy-Item -Destination "$PSScriptRoot/release/lexicons" -Force
     Set-Content -LiteralPath "$PSScriptRoot/release/portable.flag" -Value "Keep this file next to the executable to store your data in ./data."

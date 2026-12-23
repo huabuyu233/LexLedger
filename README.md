@@ -2,11 +2,13 @@
 
 **离线使用的表格式英语单词簿。** 导入自己的词书，按章节浏览，直接在表格里写助记。开始背诵后，中文释义和助记会被遮住。按 `Q` 或 `E` 自测，答案随即揭开，单词簿记录这次判断并安排复习。
 
-**v0.1.1 · Windows 安装版 / 便携版 / 浏览器版 · [PolyForm Noncommercial 1.0.0](LICENSE)**
+**Windows / Android 预览版 · 独立 Rust 核心 · [PolyForm Noncommercial 1.0.0](LICENSE)**
+
+当前源码的 Windows 与 Android 客户端共用独立 Rust 核心（`crates/lexledger-core`）：词书导入与归一化、词典、SQLite 存储、学习排期、用户档案和同步都由核心负责，界面通过版本化 JSON API 调用，前后端解耦。Windows 提供乱序抽查、极速过词、独立用户档案和手动同步；Android 原生客户端支持手机与平板，提供词书导入、浏览搜索、背诵卡片/表格、改写、星标、斩词、个人档案与手动同步等主要功能。浏览器仍保留仅用于界面开发的预览入口；v0.1.2 是本次 Windows / Android 预览发行版。
 
 ## 第一次使用
 
-Windows 10/11 x64 用户可从 [GitHub Releases](https://github.com/huabuyu233/LexLedger/releases) 获取 `LexLedger_0.1.1_x64-setup.exe` 安装程序。已有便携版时，双击 `单词簿.exe` 并保留同目录的 `portable.flag`。从仓库获取源码的用户请先按[构建说明](#从源码构建)生成程序。
+Windows 10/11 x64 用户可从 [GitHub Releases](https://github.com/huabuyu233/LexLedger/releases) 获取 `LexLedger_0.1.2_x64-setup.exe` 安装程序；已有便携版时，双击 `单词簿.exe` 并保留同目录的 `portable.flag`。Android 8.0 及以上 64 位 ARM 手机和平板使用同一个 APK：`LexLedger_0.1.2_android.apk`，无需单独的平板安装包。从仓库获取源码的用户请先按[构建说明](#从源码构建)生成程序。
 
 首次打开时书架为空。可以把下面几行粘贴到「粘贴词表」，确认预览后点击「新建词书」。
 
@@ -24,6 +26,8 @@ tomato
 打开「学习设置」可以切换美式和英式音标，默认为美式。试着切换后再看 `water`，词表与背诵页会同时更新。点击一行的打卡历史可对照两种音标、词书原音标和下次复习日期。当前版本只显示音标，没有音频播放。
 
 ## 导入自己的词书
+
+Windows 与 Android 导入都会统一转成 LexLedger 词书，日常学习无需保留原文件。Windows 可在「学习设置 → 导出当前词书」获取 UTF-8 编码的 `.lexledger.json` 文件。它与同步使用同一种 JSON 结构，包含原书词条、章节、原始释义和音标。助记、个人释义、星标、Anki 历史和打卡记录独立保存。导出当前用户数据副本会包含个人数据，请勿当作词书分享。
 
 | 来源 | 识别规则 |
 | --- | --- |
@@ -48,9 +52,12 @@ tomato
 - 每次导入都新建一本词书。同名重导保留原书及其进度。
 - 同书内跨章节去重，保留首次出现的位置，合并不同释义。匹配区分大小写，忽略首尾空白，连续空白合并。未分章时每 80 词一组。
 - 没有释义的词也能参加背诵。手动释义优先，其次为本书释义，再由本机词库补充。清空手动释义可恢复原义。
-- 音标依次取自本书明确标注的所选口音、离线词库的相应口音、本书未分类音标和基础词库。表格里的「估」表示规则推算，「原」表示词书提供的未分类音标。词库覆盖和转写准确性有限。
+- Windows 音标依次取自本书明确标注的所选口音、本书未分类音标、离线词库的相应口音和基础词库。表格里的「估」表示规则推算，「原」表示词书提供的未分类音标。词库覆盖和转写准确性有限。
 
 ## 学习与复习
+
+- 「乱序抽查」从当前词书已学且未斩的词中抽查，答错后回主线重练。
+- 「速刷」用左右方向键切换，空格显示或隐藏释义，Esc 返回。每本书单独保存断点，不影响打卡和排期。
 
 「开始背诵」按当前整本书安排任务。先复习到期词，再接续待回炉的词和新词。默认凌晨 4 点换日，可在设置中调整。未作答的词不计入进度。
 
@@ -79,12 +86,23 @@ tomato
 
 **「斩」会让所有词书跳过这个词。** 在「已斩」里复活后，各书的记忆曲线都会重置，历史打卡仍保留。
 
+### Android 客户端
+
+`android/` 是原生 Kotlin + Jetpack Compose 客户端，通过 UniFFI 绑定调用同一 Rust 核心。手机使用单词卡背诵：未揭晓时释义和助记以遮罩隐藏，轻触揭晓，底部提供错误、改写、正确和上一词改错。平板横屏使用六列表格，当前学习行高亮并自动滚动跟随；平板竖屏只显示横屏提示，旋转时由 ViewModel 保留当前背诵会话。首次启动可从系统文件选择器导入词书，支持 TXT、CSV、TSV、XLSX、JSON 和 Anki APKG；释义、助记、星标、斩词、用户档案与手动同步使用应用私有 SQLite，并与 Windows 共用核心同步协议。
+
 ## 本地数据与备份
+
+预览安装版默认使用 `%LOCALAPPDATA%\app.lexledger.preview`。首次运行从空书架开始。试用旧版数据时，请关闭旧程序，复制学习数据目录，再从「学习设置 → 学习数据目录 → 打开已有数据」打开副本。升级会备份旧库，并禁止旧版程序继续向升级后的库写入。
+
+「学习设置 → 用户档案与同步」可新建或切换档案。主用户使用 `user_data.db`，其他用户位于 `user_data.db.profiles`，备份时需一并复制。每次启动默认进入主用户。所有档案共用只读的 `base_lexicon.db`。本地档案仅用于分开管理数据，不带访问密码。
+
+配对时在第二台设备创建档案，填写源设备档案编号并切换。两端选用同一个已存在的 WebDAV 或 SFTP 目录，在换设备前后分别手动同步。建议使用 HTTPS 或 SFTP。服务器可读取同步内容，密码和私钥不写入用户数据库。发生同字段冲突时本轮停止，双方内容保留。详见[同步协议及限制](crates/lexledger-core/README.md#手动增量同步)。
 
 | 运行方式 | 存储位置 |
 | --- | --- |
 | Windows 安装版（默认） | `%LOCALAPPDATA%\app.lexledger.desktop\user_data.db` |
 | Windows 便携版（默认） | 程序同目录的 `data/user_data.db` |
+| Android | 应用私有目录 `filesDir/lexledger-user.db`（卸载应用会清除） |
 | 浏览器版 | 当前浏览器和站点的 IndexedDB |
 
 桌面版在「学习设置 → 学习数据目录」中可选择本地目录。「迁移当前数据」复制数据库并保留原目录，目标已有数据库时拒绝覆盖。「打开已有数据」可切换至包含 `user_data.db` 的旧目录，例如从便携版切换到安装版。切换后重新加载应用，旧数据完整保留。安装版也兼容此前保存在 `%APPDATA%\app.lexledger.desktop` 的数据。请避免同时启动多个使用同一数据库的实例。
@@ -101,12 +119,17 @@ Windows 环境使用 PowerShell 7、Node.js 22.23（含 npm）、Rust MSVC 工�
 
 ```powershell
 pwsh -NoProfile -File ./dev.ps1 setup
+# 独立预览安装包，输出到 release/preview
+pwsh -NoProfile -File ./dev.ps1 preview
+# 常规安装版
 pwsh -NoProfile -File ./dev.ps1 installer
 # 如需便携版
 pwsh -NoProfile -File ./dev.ps1 release
 ```
 
-安装包输出为 `release/LexLedger_0.1.1_x64-setup.exe`（NSIS）。便携版输出为 `release/单词簿.exe`，保留已有的 `release/data/`。构建便携版前请关闭正在运行的同路径程序。安装程序按当前 Windows 用户安装，支持选择安装目录。
+安装包输出为 `release/LexLedger_0.1.2_x64-setup.exe`（NSIS）。便携版输出为 `release/单词簿.exe`，保留已有的 `release/data/`。构建便携版前请关闭正在运行的同路径程序。安装程序按当前 Windows 用户安装，支持选择安装目录。
+
+Android 客户端在 `android/`，使用 Android Studio 或 Gradle 构建；需要先生成 UniFFI Kotlin 绑定与 `arm64-v8a`、`x86_64` 两个 ABI 的 `liblexledger_bindings.so`，分别放入 `.local/android/generated` 和 `.local/android/jniLibs`。最低 API 26，仅包含 64 位 ABI。发布包需要签名证书；未配置发布签名时生成的是调试签名或未签名包，不应作为正式商店包分发。
 
 只开发前端时，完成 `setup` 后执行 `pwsh -NoProfile -File ./dev.ps1 dev`。浏览器单文件构建使用 `pwsh -NoProfile -File ./dev.ps1 web`，输出到 `dist/index.html`。
 
@@ -116,6 +139,7 @@ pwsh -NoProfile -File ./dev.ps1 release
 
 ```powershell
 pwsh -NoProfile -File ./dev.ps1 test
+pwsh -NoProfile -File ./dev.ps1 cargo test --manifest-path crates/lexledger-core/Cargo.toml --locked
 pwsh -NoProfile -File ./dev.ps1 cargo test --manifest-path src-tauri/Cargo.toml --locked
 # 以下两项需要先完成 release 构建
 pwsh -NoProfile -File ./dev.ps1 node scripts/ui-smoke.mjs
@@ -129,12 +153,15 @@ pwsh -NoProfile -File ./dev.ps1 node scripts/desktop-smoke.mjs
 
 | 路径 | 职责 |
 | --- | --- |
-| [src/main.tsx](src/main.tsx) | React 词表、背诵和设置界面 |
+| [src/main.tsx](src/main.tsx) | Windows React 词表、背诵和设置界面 |
 | [src/apiClient.ts](src/apiClient.ts) | 前端调用入口 |
-| [src/core](src/core) | 词条归一化、词典查询、学习状态及 FSRS 调度 |
-| [src/importers.ts](src/importers.ts) | 本地词书文件解析 |
-| [src/storage.ts](src/storage.ts) | Tauri IPC 和 IndexedDB 存储适配 |
-| [src-tauri/src](src-tauri/src) | 桌面窗口、SQLite 事务和写入版本检查 |
+| [crates/lexledger-core](crates/lexledger-core) | 所有平台共用的 Rust 核心：词书、词典、SQLite 双库、学习排期、档案与同步 |
+| [crates/lexledger-bindings](crates/lexledger-bindings) | Rust 核心的 UniFFI 绑定，Android 通过 `liblexledger_bindings.so` 调用 |
+| [src/desktopLedger.ts](src/desktopLedger.ts) | Windows 界面缓存与 Rust 接口调用 |
+| [android](android) | 原生 Android Kotlin + Jetpack Compose 客户端（手机/平板共用） |
+| [src/core](src/core) 与 [src/importers.ts](src/importers.ts) | 浏览器开发预览使用的 TypeScript 逻辑，不参与 Windows/Android 正式使用 |
+| [src/storage.ts](src/storage.ts) | 数据目录调用及浏览器预览的 IndexedDB 存储 |
+| [src-tauri/src](src-tauri/src) | Windows 桌面窗口、IPC、学习数据目录切换与 Rust 核心接入 |
 
 ## 使用许可与商业授权
 

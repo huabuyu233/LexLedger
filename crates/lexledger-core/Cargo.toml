@@ -1,0 +1,27 @@
+[package]
+name = "lexledger-core"
+version = "0.2.0"
+edition = "2021"
+license = "PolyForm-Noncommercial-1.0.0"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled", "backup", "serialize"] }
+uuid = { version = "1", features = ["v4", "v5", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+unicode-normalization = "0.1"
+rand = "0.8"
+flate2 = "1"
+csv = "1"
+calamine = "0.31"
+zip = { version = "4", default-features = false, features = ["deflate"] }
+ruzstd = "0.9.1"
+scraper = "0.24"
+tempfile = "3"
+sha2 = "0.11"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+tokio = { version = "1", features = ["rt", "net", "time", "io-util"] }
+russh = { version = "0.67", default-features = false, features = ["ring", "key-rsa", "key-encryption", "key-ecdsa", "cipher-aes-ctr", "cipher-aes-gcm", "kex-ecdh"] }
+russh-sftp = "4"
