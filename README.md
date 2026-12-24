@@ -8,7 +8,7 @@
 
 ## 第一次使用
 
-Windows 10/11 x64 用户可从 [GitHub Releases](https://github.com/huabuyu233/LexLedger/releases) 获取 `LexLedger_0.1.3_x64-setup.exe` 安装程序；已有便携版时，双击 `单词簿.exe` 并保留同目录的 `portable.flag`。Android 8.0 及以上 64 位 ARM 手机和平板使用同一个 APK：`LexLedger_0.1.3_android-debug.apk`（当前提供调试签名的测试包），无需单独的平板安装包。从仓库获取源码的用户请先按[构建说明](#从源码构建)生成程序。
+Windows 10/11 x64 用户可从 [GitHub Releases](https://github.com/huabuyu233/LexLedger/releases) 获取 `LexLedger_0.1.3_x64-setup.exe` 安装程序；已有便携版时，双击 `单词簿.exe` 并保留同目录的 `portable.flag`。Android 8.0 及以上 64 位 ARM 手机和平板使用同一个 APK：`LexLedger_0.1.3_android.apk`（正式发布签名，可直接覆盖升级 v0.1.2），无需单独的平板安装包。从仓库获取源码的用户请先按[构建说明](#从源码构建)生成程序。
 
 首次打开时书架为空。可以把下面几行粘贴到「粘贴词表」，确认预览后点击「新建词书」。
 
@@ -130,7 +130,7 @@ pwsh -NoProfile -File ./dev.ps1 release
 
 安装包输出为 `release/LexLedger_0.1.3_x64-setup.exe`（NSIS）。便携版输出为 `release/单词簿.exe`，保留已有的 `release/data/`。构建便携版前请关闭正在运行的同路径程序。安装程序按当前 Windows 用户安装，支持选择安装目录。
 
-Android 客户端在 `android/`，使用 Android Studio 或 Gradle 构建；需要先生成 UniFFI Kotlin 绑定与 `arm64-v8a`、`x86_64` 两个 ABI 的 `liblexledger_bindings.so`，分别放入 `.local/android/generated` 和 `.local/android/jniLibs`。最低 API 26，仅包含 64 位 ABI。发布包需要签名证书；未配置发布签名时生成的是调试签名或未签名包，不应作为正式商店包分发。
+Android 客户端在 `android/`，使用 Android Studio 或 Gradle 构建；需要先生成 UniFFI Kotlin 绑定与 `arm64-v8a`、`x86_64` 两个 ABI 的 `liblexledger_bindings.so`，分别放入 `.local/android/generated` 和 `.local/android/jniLibs`。最低 API 26，仅包含 64 位 ABI。发布包需要签名证书；Gradle 从环境变量 `LEXLEDGER_KEYSTORE_PATH`、`LEXLEDGER_KEY_ALIAS`、`LEXLEDGER_KEYSTORE_PASSWORD`、`LEXLEDGER_KEY_PASSWORD` 读取发布签名配置，证书和密码不提交到仓库。未配置发布签名时生成的是调试签名或未签名包，不应作为正式发布包分发。
 
 只开发前端时，完成 `setup` 后执行 `pwsh -NoProfile -File ./dev.ps1 dev`。浏览器单文件构建使用 `pwsh -NoProfile -File ./dev.ps1 web`，输出到 `dist/index.html`。
 
