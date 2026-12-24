@@ -102,10 +102,25 @@ fn records(s: &Snapshot, base: &Cursor) -> Records {
         if p.star {
             result.insert(format!("star:{book}:{key}"), json!(true));
         }
-        if !p.history.is_empty() || p.retry.is_some() || p.card.is_some() {
+        if !p.history.is_empty()
+            || p.retry.is_some()
+            || p.card.is_some()
+            || !p.shuffled_history.is_empty()
+            || p.shuffled_retry.is_some()
+            || p.shuffled_card.is_some()
+            || p.graduated_at.is_some()
+        {
             result.insert(
                 format!("study:{book}:{key}"),
-                json!({"history":p.history,"card":p.card,"retry":p.retry}),
+                json!({
+                    "history": p.history,
+                    "card": p.card,
+                    "retry": p.retry,
+                    "shuffledHistory": p.shuffled_history,
+                    "shuffledCard": p.shuffled_card,
+                    "shuffledRetry": p.shuffled_retry,
+                    "graduatedAt": p.graduated_at
+                }),
             );
         }
     }
@@ -150,6 +165,7 @@ impl Core {
         let mut prefs = self.data.prefs.clone();
         let mut personal = BTreeMap::new();
         let mut progress = BTreeMap::new();
+        let mut reset_books = HashSet::new();
         let mut words: HashSet<_> = self
             .data
             .books
@@ -246,12 +262,21 @@ impl Core {
                     if !words.contains(&(&pair.0, &pair.1)) {
                         return Err(invalid());
                     }
+                    if kind == "study" && value.is_null() {
+                        reset_books.insert(book.to_owned());
+                        progress.retain(|(b, _), _| b != book);
+                        continue;
+                    }
                     let p = progress
                         .entry(pair)
                         .or_insert_with(|| self.progress(book, key));
                     if kind == "star" {
                         p.star = flag(value)?;
                     } else {
+                        let has_shuffled = value.get("shuffledHistory").is_some()
+                            || value.get("shuffledCard").is_some()
+                            || value.get("shuffledRetry").is_some()
+                            || value.get("graduatedAt").is_some();
                         let incoming: Progress = decode(value)?;
                         if incoming.history.len() < p.history.len()
                             || p.history.iter().zip(&incoming.history).any(|(a, b)| {
@@ -266,6 +291,22 @@ impl Core {
                         p.history = incoming.history;
                         p.card = incoming.card;
                         p.retry = incoming.retry;
+                        if has_shuffled {
+                            if incoming.shuffled_history.len() < p.shuffled_history.len()
+                                || p.shuffled_history.iter().zip(&incoming.shuffled_history).any(
+                                    |(a, b)| a.id != b.id || a.at != b.at || a.practice != b.practice,
+                                )
+                            {
+                                return Err(invalid());
+                            }
+                            if let Some(card) = &incoming.shuffled_card {
+                                due_ms(card).map_err(|_| invalid())?;
+                            }
+                            p.shuffled_history = incoming.shuffled_history;
+                            p.shuffled_card = incoming.shuffled_card;
+                            p.shuffled_retry = incoming.shuffled_retry;
+                            p.graduated_at = incoming.graduated_at;
+                        }
                     }
                 }
                 _ => return Err(invalid()),
@@ -276,6 +317,7 @@ impl Core {
         }
         batch.personal = personal.into_iter().collect();
         batch.progress = progress.into_iter().map(|((b, k), p)| (b, k, p)).collect();
+        batch.reset_progress = reset_books.into_iter().collect();
         Ok(batch)
     }
 

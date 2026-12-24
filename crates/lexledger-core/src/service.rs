@@ -86,6 +86,12 @@ pub struct SettingsUpdate {
     rename_all_fields = "camelCase"
 )]
 pub enum Request {
+    DeleteBook {
+        book_id: String,
+    },
+    ResetBook {
+        book_id: String,
+    },
     ExportBook {
         book_id: String,
     },
@@ -297,6 +303,10 @@ struct Plan {
     due: Vec<usize>,
     fresh: Vec<usize>,
     practice: Vec<usize>,
+    graduated: usize,
+    shuffled_due: Vec<usize>,
+    shuffled_practice: Vec<usize>,
+    shuffled_new: Vec<usize>,
 }
 
 pub struct Core {
@@ -355,6 +365,8 @@ impl Core {
 
     pub fn call(&mut self, request: Request) -> Result<Value> {
         match request {
+            Request::DeleteBook { book_id } => self.delete_book(&book_id),
+            Request::ResetBook { book_id } => self.reset_book(&book_id),
             Request::ExportBook { book_id } => {
                 Ok(crate::book_format::document(self.book(&book_id)?))
             }
@@ -488,7 +500,15 @@ impl Core {
                 let book = self.book(&book_id)?;
                 let plan = self.plan(book, now_ms, timezone_offset_minutes)?;
                 Ok(
-                    json!({"due":plan.due.len(),"fresh":plan.fresh.len(),"practice":plan.practice.len()}),
+                    json!({
+                        "due": plan.due.len(),
+                        "fresh": plan.fresh.len(),
+                        "practice": plan.practice.len(),
+                        "graduated": plan.graduated,
+                        "shuffledDue": plan.shuffled_due.len(),
+                        "shuffledPractice": plan.shuffled_practice.len(),
+                        "shuffledNew": plan.shuffled_new.len()
+                    }),
                 )
             }
             Request::StartSession {
@@ -559,8 +579,80 @@ impl Core {
         for (book, key, progress) in batch.progress {
             self.data.progress.insert((book, key), progress);
         }
+        for id in batch.delete_books {
+            self.data.books.retain(|book| book.id != id);
+            self.data.progress.retain(|(book, _), _| book != &id);
+        }
+        for id in batch.reset_progress {
+            self.data.progress.retain(|(book, _), _| book != &id);
+        }
         self.data.revision = revision;
         Ok(())
+    }
+
+    fn delete_book(&mut self, book_id: &str) -> Result<Value> {
+        let book = self.book(book_id)?;
+        let name = book.name.clone();
+        let mut prefs = self.data.prefs.clone();
+        prefs.order.retain(|id| id != book_id);
+        prefs.quick_positions.remove(book_id);
+        if prefs.active == book_id {
+            prefs.active = prefs
+                .order
+                .iter()
+                .find(|id| self.data.books.iter().any(|book| &book.id == *id))
+                .cloned()
+                .or_else(|| {
+                    self.data
+                        .books
+                        .iter()
+                        .find(|book| book.id != book_id)
+                        .map(|book| book.id.clone())
+                })
+                .unwrap_or_default();
+        }
+        self.persist(
+            WriteBatch {
+                prefs: Some(prefs),
+                delete_books: vec![book_id.to_owned()],
+                ..Default::default()
+            },
+            now(),
+        )?;
+        if self
+            .session
+            .as_ref()
+            .is_some_and(|session| session.book_id == book_id)
+        {
+            self.session = None;
+        }
+        Ok(json!({"bookId": book_id, "name": name, "deleted": true}))
+    }
+
+    fn reset_book(&mut self, book_id: &str) -> Result<Value> {
+        let book = self.book(book_id)?;
+        let name = book.name.clone();
+        let word_count = book.words.len();
+        let mut prefs = self.data.prefs.clone();
+        prefs.quick_positions.remove(book_id);
+        self.persist(
+            WriteBatch {
+                prefs: Some(prefs),
+                reset_progress: vec![book_id.to_owned()],
+                ..Default::default()
+            },
+            now(),
+        )?;
+        if self
+            .session
+            .as_ref()
+            .is_some_and(|session| session.book_id == book_id)
+        {
+            self.session = None;
+        }
+        Ok(json!({
+            "bookId": book_id, "name": name, "wordCount": word_count, "reset": true
+        }))
     }
 
     fn book(&self, id: &str) -> Result<&Book> {
@@ -878,8 +970,11 @@ impl Core {
                 .cloned()
             {
                 p.retry = None;
+                p.shuffled_retry = None;
                 if !cut {
                     p.card = None;
+                    p.shuffled_card = None;
+                    p.graduated_at = None;
                 }
                 batch.progress.push((book.id.clone(), key.clone(), p));
             }
@@ -968,6 +1063,19 @@ impl Core {
             } else {
                 plan.fresh.push(i);
             }
+            if is_graduated(&p) {
+                plan.graduated += 1;
+                if let Some(card) = &p.shuffled_card {
+                    let due = due_ms(card).map_err(|e| error("invalid_card", e))?;
+                    if study_day(due, offset, self.data.prefs.hour) <= today {
+                        plan.shuffled_due.push(i);
+                    } else if p.shuffled_retry.is_some() {
+                        plan.shuffled_practice.push(i);
+                    }
+                } else {
+                    plan.shuffled_new.push(i);
+                }
+            }
         }
         Ok(plan)
     }
@@ -977,7 +1085,7 @@ impl Core {
         mode: StudyMode,
         at: i64,
         offset: i32,
-        min_interval_days: u32,
+        _min_interval_days: u32,
         seed: Option<u64>,
     ) -> Result<Value> {
         let book = self.book(&book_id)?;
@@ -991,26 +1099,20 @@ impl Core {
                 .chain(plan.fresh.into_iter().map(|i| Task::new(i, false)))
                 .collect()
         } else {
-            let mut indices: Vec<_> = book
-                .words
-                .iter()
-                .enumerate()
-                .filter_map(|(i, w)| {
-                    if self.personal(&w.key).cut {
-                        return None;
-                    }
-                    let p = self.progress(&book.id, &w.key);
-                    let card = p.card.as_ref()?;
-                    let interval = card
-                        .get("scheduled_days")
-                        .and_then(Value::as_f64)
-                        .unwrap_or_default();
-                    (interval >= min_interval_days as f64).then_some(i)
-                })
+            // Shuffled review only covers graduated words. Each word has its
+            // own shuffled_card/shuffled_history/shuffled_retry track, so
+            // these answers never move the ordered FSRS card.
+            let plan = self.plan(book, at, offset)?;
+            let mut tasks: Vec<Task> = plan
+                .shuffled_due
+                .into_iter()
+                .map(|i| Task::new(i, false))
+                .chain(plan.shuffled_practice.into_iter().map(|i| Task::new(i, true)))
+                .chain(plan.shuffled_new.into_iter().map(|i| Task::new(i, false)))
                 .collect();
             let mut rng = StdRng::seed_from_u64(seed.unwrap_or_else(rand::random));
-            indices.shuffle(&mut rng);
-            indices.into_iter().map(|i| Task::new(i, false)).collect()
+            tasks.shuffle(&mut rng);
+            tasks
         };
         let mut prefs = self.data.prefs.clone();
         prefs.active = book_id.clone();
@@ -1025,7 +1127,7 @@ impl Core {
             id: Uuid::new_v4().to_string(),
             book_id,
             mode,
-            queue: tasks,
+            queue: tasks.into(),
             past: Vec::new(),
         });
         Ok(self.summary(self.session.as_ref().unwrap()))
@@ -1064,7 +1166,7 @@ impl Core {
             rows.push(json!({"position":pos,"taskId":task.id,"practice":task.practice,
                 "state":if answer.is_some() {"answered"} else if pos==s.past.len(){"active"} else {"pending"},
                 "answerId":answer.map(|a|&a.log.id),"ok":answer.map(|a|a.log.ok),
-                "canCorrect":answer.is_some_and(|a|!a.locked && pos+6>=s.past.len()),"word":row}));
+                "canCorrect":answer.is_some_and(|a|!a.locked),"word":row}));
         }
         Ok(json!({"session":self.summary(s),"rows":rows,"offset":offset,"total":total}))
     }
@@ -1086,23 +1188,49 @@ impl Core {
         let mode = s.mode;
         let key = self.book(&book_id)?.words[task.index].key.clone();
         let mut p = self.progress(&book_id, &key);
-        let before = p.card.clone();
+        let before = if mode == StudyMode::Shuffled {
+            p.shuffled_card.clone()
+        } else {
+            p.card.clone()
+        };
         let log = Log {
             id: task.id.clone(),
             ok,
             at,
             practice: task.practice,
         };
-        p.history.push(log.clone());
-        p.retry = None;
-        if !task.practice {
-            p.card =
-                Some(schedule(before.as_ref(), at, ok).map_err(|e| error("schedule_error", e))?);
-            if !ok {
-                p.retry = Some(at);
+        let retry = if mode == StudyMode::Shuffled {
+            // Shuffled review uses its own card/history/retry track only. The
+            // ordered track stays untouched.
+            p.shuffled_history.push(log.clone());
+            p.shuffled_retry = None;
+            if !task.practice {
+                p.shuffled_card = Some(
+                    schedule(before.as_ref(), at, ok).map_err(|e| error("schedule_error", e))?,
+                );
+                if !ok {
+                    p.shuffled_retry = Some(at);
+                }
             }
-        }
-        let retry = p.retry.is_some() && mode == StudyMode::Main;
+            p.shuffled_retry.is_some() && !task.practice
+        } else {
+            p.history.push(log.clone());
+            p.retry = None;
+            if !task.practice {
+                let card = schedule(before.as_ref(), at, ok)
+                    .map_err(|e| error("schedule_error", e))?;
+                if card_scheduled_days(Some(&card)) >= GRADUATION_INTERVAL_DAYS
+                    && p.graduated_at.is_none()
+                {
+                    p.graduated_at = Some(at);
+                }
+                p.card = Some(card);
+                if !ok {
+                    p.retry = Some(at);
+                }
+            }
+            p.retry.is_some() && !task.practice
+        };
         self.persist(
             WriteBatch {
                 progress: vec![(book_id, key, p)],
@@ -1133,7 +1261,7 @@ impl Core {
             .enumerate()
             .find(|(_, a)| a.log.id == answer_id)
             .ok_or_else(|| error("not_found", "作答记录不存在"))?;
-        if a.locked || index + 6 < s.past.len() {
+        if a.locked {
             return Err(error("locked_answer", "该作答已不能改判"));
         }
         if a.log.ok == ok {
@@ -1144,24 +1272,49 @@ impl Core {
         let mode = s.mode;
         let key = self.book(&book_id)?.words[a.task.index].key.clone();
         let mut p = self.progress(&book_id, &key);
-        let log_index = p
-            .history
-            .iter()
-            .position(|l| l.id == answer_id)
-            .ok_or_else(|| error("invalid_state", "作答历史已缺失"))?;
-        p.history[log_index].ok = ok;
-        if !a.task.practice {
-            p.card = Some(
-                schedule(a.before.as_ref(), a.log.at, ok)
-                    .map_err(|e| error("schedule_error", e))?,
-            );
-            p.retry = if ok || p.history.len() > log_index + 1 {
-                None
-            } else {
-                Some(a.log.at)
-            };
-        }
-        let retry = p.retry.is_some() && mode == StudyMode::Main && !a.task.practice;
+        let retry = if mode == StudyMode::Shuffled {
+            let log_index = p
+                .shuffled_history
+                .iter()
+                .position(|l| l.id == answer_id)
+                .ok_or_else(|| error("invalid_state", "作答历史已缺失"))?;
+            p.shuffled_history[log_index].ok = ok;
+            if !a.task.practice {
+                p.shuffled_card = Some(
+                    schedule(a.before.as_ref(), a.log.at, ok)
+                        .map_err(|e| error("schedule_error", e))?,
+                );
+                p.shuffled_retry = if ok || p.shuffled_history.len() > log_index + 1 {
+                    None
+                } else {
+                    Some(a.log.at)
+                };
+            }
+            p.shuffled_retry.is_some() && !a.task.practice
+        } else {
+            let log_index = p
+                .history
+                .iter()
+                .position(|l| l.id == answer_id)
+                .ok_or_else(|| error("invalid_state", "作答历史已缺失"))?;
+            p.history[log_index].ok = ok;
+            if !a.task.practice {
+                let card = schedule(a.before.as_ref(), a.log.at, ok)
+                    .map_err(|e| error("schedule_error", e))?;
+                if card_scheduled_days(Some(&card)) >= GRADUATION_INTERVAL_DAYS
+                    && p.graduated_at.is_none()
+                {
+                    p.graduated_at = Some(a.log.at);
+                }
+                p.card = Some(card);
+                p.retry = if ok || p.history.len() > log_index + 1 {
+                    None
+                } else {
+                    Some(a.log.at)
+                };
+            }
+            p.retry.is_some() && !a.task.practice
+        };
         self.persist(
             WriteBatch {
                 progress: vec![(book_id, key, p)],
@@ -1183,6 +1336,21 @@ impl Core {
         s.past[index].log.ok = ok;
         Ok(self.summary(self.session.as_ref().unwrap()))
     }
+
+}
+
+/// A word graduates from ordered study (毕业单词) once its ordered FSRS card
+/// schedules the next review at least this many days later.
+const GRADUATION_INTERVAL_DAYS: f64 = 7.0;
+
+fn card_scheduled_days(card: Option<&Value>) -> f64 {
+    card.and_then(|c| c.get("scheduled_days"))
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0)
+}
+
+fn is_graduated(p: &Progress) -> bool {
+    p.graduated_at.is_some() || card_scheduled_days(p.card.as_ref()) >= GRADUATION_INTERVAL_DAYS
 }
 
 fn document_name(content: &[u8]) -> Option<String> {

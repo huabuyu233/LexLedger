@@ -63,7 +63,10 @@ export function QuickBrowse({ bookId, close }: { bookId: string; close: () => vo
         ) : (
           <>
             <div className="speed-progress">
-              {(frame.index ?? 0) + 1} / {frame.total}
+              <b className="count-pop" key={frame.index ?? -1}>
+                {(frame.index ?? 0) + 1}
+              </b>{' '}
+              / {frame.total}
               <progress max={frame.total} value={(frame.index ?? 0) + 1} />
             </div>
             <div className="speed-strip">
@@ -88,17 +91,19 @@ export function QuickBrowse({ bookId, close }: { bookId: string; close: () => vo
               className="peek"
               onClick={() => move(frame.details ? 'resume' : 'peek')}
             >
-              {frame.details ? (
-                <>
-                  <EyeOff />
-                  收起释义
-                </>
-              ) : (
-                <>
-                  <Eye />
-                  偷看释义
-                </>
-              )}
+              <span className="peek-label" key={frame.details ? 'hide' : 'show'}>
+                {frame.details ? (
+                  <>
+                    <EyeOff />
+                    收起释义
+                  </>
+                ) : (
+                  <>
+                    <Eye />
+                    偷看释义
+                  </>
+                )}
+              </span>
               <kbd>空格</kbd>
             </button>
             <div className="speed-answer">

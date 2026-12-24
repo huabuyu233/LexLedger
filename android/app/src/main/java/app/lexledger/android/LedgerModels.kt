@@ -80,7 +80,13 @@ data class PlanStats(
     val due: Int = 0,
     val fresh: Int = 0,
     val practice: Int = 0,
-)
+    val graduated: Int = 0,
+    val shuffledDue: Int = 0,
+    val shuffledPractice: Int = 0,
+    val shuffledNew: Int = 0,
+) {
+    val shuffledAvailable: Int get() = shuffledDue + shuffledPractice + shuffledNew
+}
 
 data class StudySummary(
     val id: String,
@@ -92,6 +98,13 @@ data class StudySummary(
     val currentTaskId: String?,
     val canMarkPreviousWrong: Boolean,
     val revision: Long,
+)
+
+data class PendingAnswer(
+    val taskId: String,
+    val ok: Boolean,
+    val word: WordItem,
+    val canCorrect: Boolean = true,
 )
 
 data class SessionRow(
@@ -218,6 +231,10 @@ internal fun parsePlan(result: JSONObject) = PlanStats(
     due = result.optInt("due", 0),
     fresh = result.optInt("fresh", 0),
     practice = result.optInt("practice", 0),
+    graduated = result.optInt("graduated", 0),
+    shuffledDue = result.optInt("shuffledDue", 0),
+    shuffledPractice = result.optInt("shuffledPractice", 0),
+    shuffledNew = result.optInt("shuffledNew", 0),
 )
 
 internal fun parseStudySummary(result: JSONObject) = StudySummary(

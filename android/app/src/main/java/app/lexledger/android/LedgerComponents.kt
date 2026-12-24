@@ -1,11 +1,28 @@
 package app.lexledger.android
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,6 +46,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -44,6 +63,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,9 +71,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -127,11 +155,18 @@ fun RoundIconButton(
     tint: Color = LedgerInk,
     enabled: Boolean = true,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val scale = rememberPressScale(interaction, enabled)
     IconButton(
         onClick = onClick,
         enabled = enabled,
+        interactionSource = interaction,
         modifier = modifier
             .size(42.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .semantics { contentDescription = description },
     ) {
         Icon(
@@ -152,10 +187,18 @@ fun BlueActionButton(
     trailingArrow: Boolean = false,
     height: Int = 44,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val scale = rememberPressScale(interaction, enabled)
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(height.dp),
+        interactionSource = interaction,
+        modifier = modifier
+            .height(height.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
         shape = RoundedCornerShape(12.dp),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
         colors = ButtonDefaults.buttonColors(
@@ -178,6 +221,104 @@ fun BlueActionButton(
 }
 
 @Composable
+fun StudyModeSwitch(
+    mode: String,
+    mainDue: Int,
+    shuffledDue: Int,
+    onModeChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    BoxWithConstraints(
+        modifier = modifier
+            .height(44.dp)
+            .clip(shape)
+            .background(Color(0xFFEEF2F8))
+            .border(1.dp, Color(0xFFE1E8F2), shape)
+            .padding(3.dp),
+    ) {
+        val slotWidth = maxWidth / 2
+        val indicatorOffset by animateDpAsState(
+            targetValue = if (mode == "shuffled") slotWidth else 0.dp,
+            animationSpec = tween(260, easing = LedgerMotion.EnterEase),
+            label = "studyModeIndicator",
+        )
+        Box(
+            modifier = Modifier
+                .offset(x = indicatorOffset)
+                .width(slotWidth)
+                .fillMaxHeight()
+                .shadow(1.5.dp, RoundedCornerShape(9.dp), clip = false)
+                .clip(RoundedCornerShape(9.dp))
+                .background(Color.White),
+        )
+        Row(modifier = Modifier.fillMaxSize()) {
+            StudyModeOption(
+                label = "正序背诵",
+                due = "$mainDue 待复习",
+                selected = mode != "shuffled",
+                modifier = Modifier.weight(1f),
+                onClick = { if (mode != "main") onModeChange("main") },
+            )
+            StudyModeOption(
+                label = "乱序背诵",
+                due = "$shuffledDue 待复习",
+                selected = mode == "shuffled",
+                modifier = Modifier.weight(1f),
+                onClick = { if (mode != "shuffled") onModeChange("shuffled") },
+            )
+        }
+    }
+}
+
+@Composable
+private fun StudyModeOption(
+    label: String,
+    due: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val labelColor by animateColorAsState(
+        targetValue = if (selected) LedgerBlueDark else LedgerMuted,
+        animationSpec = tween(200),
+        label = "studyModeLabel",
+    )
+    val dueColor by animateColorAsState(
+        targetValue = if (selected) LedgerBlue else Color(0xFF8190A6),
+        animationSpec = tween(200),
+        label = "studyModeDue",
+    )
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(9.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "$label，$due" }
+            .padding(horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = label,
+            color = labelColor,
+            fontSize = 13.sp,
+            lineHeight = 15.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+        )
+        Text(
+            text = due,
+            color = dueColor,
+            fontSize = 10.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 fun FilterTabs(
     selected: WordFilter,
     enabled: Boolean,
@@ -185,38 +326,61 @@ fun FilterTabs(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(10.dp)
-    Row(
+    val entries = WordFilter.entries
+    val targetIndex = entries.indexOf(selected).coerceAtLeast(0).toFloat()
+    val indicator by animateFloatAsState(
+        targetValue = targetIndex,
+        animationSpec = tween(240, easing = LedgerMotion.EnterEase),
+        label = "filterIndicator",
+    )
+    Box(
         modifier = modifier
             .height(38.dp)
             .clip(shape)
             .border(1.dp, LedgerLine, shape)
-            .background(Color.White),
+            .background(Color.White)
+            .drawBehind {
+                val slot = size.width / entries.size
+                val inset = 2.dp.toPx()
+                drawRoundRect(
+                    color = LedgerBlue,
+                    topLeft = Offset(slot * indicator + inset, inset),
+                    size = Size(slot - inset * 2, size.height - inset * 2),
+                    cornerRadius = CornerRadius(8.dp.toPx()),
+                )
+            },
     ) {
-        WordFilter.entries.forEach { item ->
-            val active = item == selected
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .background(if (active) LedgerBlue else Color.Transparent)
-                    .clickable(enabled = enabled && !active) { onSelect(item) }
-                    .semantics {
-                        role = Role.Tab
-                        contentDescription = "筛选${item.label}"
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    item.label,
-                    color = when {
+        Row(Modifier.fillMaxSize()) {
+            entries.forEach { item ->
+                val active = item == selected
+                val labelColor by animateColorAsState(
+                    targetValue = when {
                         active -> Color.White
                         enabled -> LedgerInk
                         else -> LedgerMuted.copy(alpha = 0.55f)
                     },
-                    fontSize = 13.sp,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1,
+                    animationSpec = tween(180),
+                    label = "filterLabel",
                 )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(enabled = enabled && !active) { onSelect(item) }
+                        .semantics {
+                            role = Role.Tab
+                            contentDescription = "筛选${item.label}"
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        item.label,
+                        color = labelColor,
+                        fontSize = 13.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
@@ -231,13 +395,25 @@ fun ChapterDropdown(
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val scale = rememberPressScale(interaction, enabled)
+    val chevron by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(200, easing = LedgerMotion.StandardEase),
+        label = "chapterChevron",
+    )
     Box(modifier = modifier) {
         OutlinedButton(
             onClick = { expanded = true },
             enabled = enabled,
+            interactionSource = interaction,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(40.dp),
+                .height(40.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                },
             shape = RoundedCornerShape(10.dp),
             border = BorderStroke(1.dp, LedgerLine),
             contentPadding = PaddingValues(start = 13.dp, end = 9.dp),
@@ -256,7 +432,9 @@ fun ChapterDropdown(
             Icon(
                 painter = painterResource(R.drawable.ic_chevron_down),
                 contentDescription = null,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier
+                    .size(18.dp)
+                    .rotate(chevron),
             )
         }
         DropdownMenu(
@@ -293,6 +471,17 @@ fun LedgerSearchBox(
     modifier: Modifier = Modifier,
     placeholder: String = "搜索本单元单词、释义或助记",
 ) {
+    var focused by remember { mutableStateOf(false) }
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) LedgerBlue else LedgerLine,
+        animationSpec = tween(180),
+        label = "searchBorder",
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (focused) LedgerBlue else LedgerMuted,
+        animationSpec = tween(180),
+        label = "searchIcon",
+    )
     BasicTextField(
         value = value,
         onValueChange = onChange,
@@ -302,14 +491,16 @@ fun LedgerSearchBox(
         cursorBrush = SolidColor(LedgerBlue),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
-        modifier = modifier.height(40.dp),
+        modifier = modifier
+            .height(40.dp)
+            .onFocusChanged { focused = it.isFocused },
         decorationBox = { innerTextField ->
             val shape = RoundedCornerShape(10.dp)
             Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(shape)
-                    .border(1.dp, LedgerLine, shape)
+                    .border(1.dp, borderColor, shape)
                     .background(Color.White)
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -317,7 +508,7 @@ fun LedgerSearchBox(
                 Icon(
                     painter = painterResource(R.drawable.ic_search),
                     contentDescription = null,
-                    tint = if (enabled) LedgerMuted else LedgerMuted.copy(alpha = 0.5f),
+                    tint = if (enabled) iconTint else LedgerMuted.copy(alpha = 0.5f),
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(8.dp))
@@ -333,7 +524,11 @@ fun LedgerSearchBox(
                     }
                     innerTextField()
                 }
-                if (value.isNotEmpty() && enabled) {
+                AnimatedVisibility(
+                    visible = value.isNotEmpty() && enabled,
+                    enter = fadeIn(tween(150)) + scaleIn(tween(170), initialScale = 0.7f),
+                    exit = fadeOut(tween(90)) + scaleOut(tween(120), targetScale = 0.7f),
+                ) {
                     IconButton(
                         onClick = { onChange("") },
                         modifier = Modifier.size(26.dp),
@@ -471,15 +666,11 @@ fun ImportPreviewDialog(
         onDismissRequest = { if (!busy) onCancel() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(
+        AnimatedDialogSurface(
             modifier = Modifier
                 .padding(20.dp)
                 .widthIn(max = 480.dp)
                 .fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
-            color = Color.White,
-            tonalElevation = 0.dp,
-            shadowElevation = 8.dp,
         ) {
             Column(
                 modifier = Modifier
@@ -618,15 +809,11 @@ fun EditWordDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(
+        AnimatedDialogSurface(
             modifier = Modifier
                 .padding(20.dp)
                 .widthIn(max = 500.dp)
                 .fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
-            color = Color.White,
-            tonalElevation = 0.dp,
-            shadowElevation = 8.dp,
         ) {
             Column(
                 modifier = Modifier
@@ -711,7 +898,13 @@ fun LedgerDrawer(
     onBook: (String) -> Unit,
     onPickFile: () -> Unit,
     onOpenSettings: () -> Unit,
+    onResetBook: (String) -> Unit,
+    onDeleteBook: (String) -> Unit,
+    busy: Boolean = false,
 ) {
+    var confirmReset by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val activeBook = books.firstOrNull { it.id == activeBookId }
     ModalDrawerSheet(
         modifier = Modifier.width(310.dp),
         drawerShape = RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp),
@@ -773,14 +966,114 @@ fun LedgerDrawer(
                 }
             }
             HorizontalDivider(color = LedgerLine)
+            if (activeBook != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = { confirmReset = true },
+                        enabled = !busy,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    ) {
+                        Text("重学本词书", fontSize = 13.sp, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { confirmDelete = true },
+                        enabled = !busy,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        border = BorderStroke(1.dp, LedgerRed.copy(alpha = 0.45f)),
+                    ) {
+                        Text("删除词书", color = LedgerRed, fontSize = 13.sp, maxLines = 1)
+                    }
+                }
+            }
             DrawerAction("导入词书", onPickFile)
             DrawerAction("设置与同步", onOpenSettings)
             Text(
-                "单词簿 LexLedger · 0.2.0",
+                "单词簿 LexLedger · 0.1.3",
                 color = LedgerMuted.copy(alpha = 0.8f),
                 fontSize = 11.sp,
                 modifier = Modifier.padding(start = 8.dp, top = 4.dp),
             )
+        }
+    }
+    if (confirmReset && activeBook != null) {
+        ConfirmDialog(
+            title = "重学整个词书？",
+            message = "将清除《${activeBook.name}》的全部学习进度、复习排期、打卡记录和星标，并重置极速过词位置。助记、个人释义和已斩状态保留。此操作无法撤销。",
+            confirmLabel = "确认重学",
+            enabled = !busy,
+            onConfirm = {
+                confirmReset = false
+                onResetBook(activeBook.id)
+            },
+            onDismiss = { confirmReset = false },
+        )
+    }
+    if (confirmDelete && activeBook != null) {
+        ConfirmDialog(
+            title = "删除词书？",
+            message = "将删除《${activeBook.name}》及其全部学习进度，删除后无法恢复。跨词书共享的助记、个人释义和已斩状态不会被删除。",
+            confirmLabel = "确认删除",
+            danger = true,
+            enabled = !busy,
+            onConfirm = {
+                confirmDelete = false
+                onDeleteBook(activeBook.id)
+            },
+            onDismiss = { confirmDelete = false },
+        )
+    }
+}
+
+@Composable
+private fun ConfirmDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    enabled: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    danger: Boolean = false,
+) {
+    Dialog(
+        onDismissRequest = { if (enabled) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        AnimatedDialogSurface(
+            modifier = Modifier
+                .padding(24.dp)
+                .widthIn(max = 440.dp)
+                .fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            shadowElevation = 10.dp,
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(title, color = LedgerInk, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(message, color = LedgerMuted, style = MaterialTheme.typography.bodyMedium)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onDismiss, enabled = enabled) { Text("取消") }
+                    Button(
+                        onClick = onConfirm,
+                        enabled = enabled,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = if (danger) ButtonDefaults.buttonColors(containerColor = LedgerRed)
+                        else ButtonDefaults.buttonColors(),
+                    ) { Text(confirmLabel) }
+                }
+            }
         }
     }
 }
@@ -791,7 +1084,7 @@ private fun DrawerAction(label: String, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .bouncyClickable(pressedScale = 0.985f, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -801,9 +1094,26 @@ private fun DrawerAction(label: String, onClick: () -> Unit) {
 
 @Composable
 fun CompletionMark(modifier: Modifier = Modifier) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val pop by animateFloatAsState(
+        targetValue = if (shown) 1f else 0.35f,
+        animationSpec = LedgerMotion.ToggleSpring,
+        label = "completionPop",
+    )
+    val tint by animateColorAsState(
+        targetValue = if (shown) LedgerBlue else Color.Transparent,
+        animationSpec = tween(360),
+        label = "completionTint",
+    )
     Box(
         modifier = modifier
             .size(74.dp)
+            .graphicsLayer {
+                scaleX = pop
+                scaleY = pop
+                alpha = pop.coerceIn(0f, 1f)
+            }
             .clip(CircleShape)
             .background(LedgerBlueSoft),
         contentAlignment = Alignment.Center,
@@ -811,7 +1121,7 @@ fun CompletionMark(modifier: Modifier = Modifier) {
         Icon(
             painter = painterResource(R.drawable.ic_check),
             contentDescription = null,
-            tint = LedgerBlue,
+            tint = tint,
             modifier = Modifier.size(38.dp),
         )
     }

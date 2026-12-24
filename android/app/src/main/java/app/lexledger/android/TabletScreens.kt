@@ -1,5 +1,22 @@
 package app.lexledger.android
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -41,9 +59,11 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -105,7 +125,7 @@ fun TabletApp(
 ) {
     val book = state.activeBook
     if (book == null) {
-        Column(Modifier.fillMaxSize().background(Color.White)) {
+        Column(Modifier.fillMaxSize().background(Color.White).screenEnter()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -125,6 +145,7 @@ fun TabletApp(
     }
 
     val listState = rememberLazyListState()
+    var studyMode by rememberSaveable { mutableStateOf("main") }
     val study = state.study
     val entries = remember(study?.id, state.sessionRows, state.fullStudyRows) {
         if (study != null) buildSessionEntries(state.sessionRows) else emptyList()
@@ -149,7 +170,7 @@ fun TabletApp(
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Color.White)) {
+    Column(Modifier.fillMaxSize().background(Color.White).screenEnter()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -183,7 +204,7 @@ fun TabletApp(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    "${book.wordCount} 词 · ${state.plan.due} 待复习 · ${state.plan.fresh} 未学",
+                    "${book.wordCount} 词 · ${state.plan.fresh} 未学",
                     color = LedgerMuted,
                     fontSize = 12.sp,
                 )
@@ -197,10 +218,18 @@ fun TabletApp(
                     height = 44,
                 )
             } else {
+                StudyModeSwitch(
+                    mode = studyMode,
+                    mainDue = state.plan.due + state.plan.practice,
+                    shuffledDue = state.plan.shuffledDue + state.plan.shuffledPractice,
+                    onModeChange = { studyMode = it },
+                    modifier = Modifier.width(208.dp),
+                )
+                Spacer(Modifier.width(10.dp))
                 BlueActionButton(
                     text = "开始背诵",
-                    onClick = { viewModel.startStudy("main", fullRows = true) },
-                    enabled = !state.studyBusy,
+                    onClick = { viewModel.startStudy(studyMode, fullRows = true) },
+                    enabled = !state.studyBusy && (studyMode == "main" || state.plan.shuffledAvailable > 0),
                     trailingArrow = true,
                     height = 44,
                 )
@@ -222,7 +251,17 @@ fun TabletApp(
                 modifier = Modifier.width(204.dp),
             )
             val displayCount = if (study != null) study.total else state.rowsTotal
-            Text("($displayCount 词)", color = LedgerMuted, fontSize = 12.sp)
+            if (study != null && study.mode == "shuffled") {
+                Text(
+                    "乱序背诵 · 剩余 ${study.remaining}",
+                    color = LedgerBlueDark,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            } else {
+                Text("($displayCount 词)", color = LedgerMuted, fontSize = 12.sp)
+            }
             FilterTabs(
                 selected = state.filter,
                 enabled = study == null && !state.studyBusy,
@@ -292,6 +331,7 @@ fun TabletApp(
                                         onEdit = { viewModel.beginEdit(shown) },
                                         onStar = { viewModel.toggleStar(shown) },
                                         onCut = { viewModel.toggleCut(shown) },
+                                        modifier = Modifier.animateItem(),
                                     )
                                 }
                             }
@@ -331,6 +371,7 @@ fun TabletApp(
                             onEdit = { viewModel.beginEdit(word) },
                             onStar = { viewModel.toggleStar(word) },
                             onCut = { viewModel.toggleCut(word) },
+                            modifier = Modifier.animateItem(),
                         )
                     }
                 }
@@ -396,14 +437,58 @@ private fun TabletWordRow(
     onEdit: () -> Unit,
     onStar: () -> Unit,
     onCut: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val background = if (active) Color(0xFFEDF3FF) else Color.White
+    val background by animateColorAsState(
+        targetValue = if (active) Color(0xFFEDF3FF) else Color.White,
+        animationSpec = tween(260),
+        label = "tabletRowBackground",
+    )
+    val barAlpha by animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = tween(220),
+        label = "tabletRowBar",
+    )
+    val numberColor by animateColorAsState(
+        targetValue = if (active) LedgerBlueDark else LedgerMuted,
+        animationSpec = tween(220),
+        label = "tabletNumberColor",
+    )
+    val wordColor by animateColorAsState(
+        targetValue = if (active) LedgerBlueDark else Color(0xFF10254E),
+        animationSpec = tween(220),
+        label = "tabletWordColor",
+    )
+    val starBorder by animateColorAsState(
+        targetValue = if (word.star) LedgerGold.copy(alpha = 0.65f) else LedgerLine,
+        animationSpec = tween(200),
+        label = "tabletStarBorder",
+    )
+    val starBackground by animateColorAsState(
+        targetValue = if (word.star) Color(0xFFFFF7E5) else Color.White,
+        animationSpec = tween(200),
+        label = "tabletStarBackground",
+    )
+    val starTint by animateColorAsState(
+        targetValue = if (word.star) LedgerGold else LedgerMuted,
+        animationSpec = tween(180),
+        label = "tabletStarTint",
+    )
+    val starPop by animateFloatAsState(
+        targetValue = if (word.star) 1.14f else 1f,
+        animationSpec = LedgerMotion.ToggleSpring,
+        label = "tabletStarPop",
+    )
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .drawBehind {
-                if (active) {
-                    drawRect(color = LedgerBlue, topLeft = Offset.Zero, size = Size(3.dp.toPx(), size.height))
+                if (barAlpha > 0f) {
+                    drawRect(
+                        color = LedgerBlue.copy(alpha = barAlpha),
+                        topLeft = Offset.Zero,
+                        size = Size(3.dp.toPx(), size.height),
+                    )
                 }
                 drawLine(
                     color = Color(0xFFE7ECF3),
@@ -419,7 +504,7 @@ private fun TabletWordRow(
         Box(Modifier.weight(0.55f).padding(end = 8.dp)) {
             Text(
                 number.toString(),
-                color = if (active) LedgerBlueDark else LedgerMuted,
+                color = numberColor,
                 fontSize = 13.sp,
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
             )
@@ -428,7 +513,7 @@ private fun TabletWordRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     word.word,
-                    color = if (active) LedgerBlueDark else Color(0xFF10254E),
+                    color = wordColor,
                     fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Bold,
                     fontSize = 20.sp,
@@ -468,27 +553,32 @@ private fun TabletWordRow(
                     if (detailKnown) onEdit() else onReveal()
                 },
         ) {
-            if (detailKnown) {
-                val meaning = word.meaning?.takeIf { it.isNotBlank() }
-                Text(
-                    meaning ?: "—",
-                    color = if (meaning == null) Color(0xFFA7B1C1) else LedgerInk,
-                    fontSize = 14.sp,
-                    lineHeight = 21.sp,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            } else {
-                Text(
-                    "轻触揭晓",
-                    color = Color(0xFF7C8AA2),
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFFF0F3F8))
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                )
-            }
+            RevealSwap(
+                revealed = detailKnown,
+                label = "tabletMeaningReveal",
+                placeholder = {
+                    Text(
+                        "轻触揭晓",
+                        color = Color(0xFF7C8AA2),
+                        fontSize = 13.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFFF0F3F8))
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                },
+                content = {
+                    val meaning = word.meaning?.takeIf { it.isNotBlank() }
+                    Text(
+                        meaning ?: "—",
+                        color = if (meaning == null) Color(0xFFA7B1C1) else LedgerInk,
+                        fontSize = 14.sp,
+                        lineHeight = 21.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
         }
         Box(
             modifier = Modifier
@@ -498,46 +588,66 @@ private fun TabletWordRow(
                     if (detailKnown) onEdit() else onReveal()
                 },
         ) {
-            if (detailKnown) {
-                val note = word.note?.takeIf { it.isNotBlank() }
-                Text(
-                    note ?: "写助记",
-                    color = if (note == null) Color(0xFFA7B1C1) else LedgerInk,
-                    fontSize = 14.sp,
-                    lineHeight = 21.sp,
-                    fontStyle = if (note == null) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            } else {
-                Text(
-                    "轻触揭晓助记",
-                    color = Color(0xFF8D9AB0),
-                    fontSize = 13.sp,
-                )
-            }
+            RevealSwap(
+                revealed = detailKnown,
+                label = "tabletNoteReveal",
+                placeholder = {
+                    Text(
+                        "轻触揭晓助记",
+                        color = Color(0xFF8D9AB0),
+                        fontSize = 13.sp,
+                    )
+                },
+                content = {
+                    val note = word.note?.takeIf { it.isNotBlank() }
+                    Text(
+                        note ?: "写助记",
+                        color = if (note == null) Color(0xFFA7B1C1) else LedgerInk,
+                        fontSize = 14.sp,
+                        lineHeight = 21.sp,
+                        fontStyle = if (note == null) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
         }
         Row(
             modifier = Modifier.weight(1.15f).padding(end = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val history = word.history
+            val statusText = when {
+                answerState == "active" -> "学习中"
+                history.isEmpty() -> "未学习"
+                else -> "已学 ${history.size} 次"
+            }
+            val statusColor by animateColorAsState(
+                targetValue = when {
+                    answerOk == false -> LedgerRed
+                    answerOk == true -> Color(0xFF177A4C)
+                    active -> LedgerBlueDark
+                    else -> LedgerMuted
+                },
+                animationSpec = tween(220),
+                label = "tabletStatusColor",
+            )
             Column {
-                Text(
-                    when {
-                        answerState == "active" -> "学习中"
-                        history.isEmpty() -> "未学习"
-                        else -> "已学 ${history.size} 次"
+                AnimatedContent(
+                    targetState = statusText,
+                    transitionSpec = {
+                        (fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 }) togetherWith
+                            (fadeOut(tween(120)) + slideOutVertically(tween(140)) { -it / 2 }) using SizeTransform(clip = false)
                     },
-                    color = when {
-                        answerOk == false -> LedgerRed
-                        answerOk == true -> Color(0xFF177A4C)
-                        active -> LedgerBlueDark
-                        else -> LedgerMuted
-                    },
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                )
+                    label = "tabletStatusText",
+                ) { text ->
+                    Text(
+                        text,
+                        color = statusColor,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                    )
+                }
                 if (history.isNotEmpty()) {
                     val wrong = history.count { !it.ok }
                     if (wrong > 0) {
@@ -563,17 +673,22 @@ private fun TabletWordRow(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(starShape)
-                    .border(1.dp, if (word.star) LedgerGold.copy(alpha = 0.65f) else LedgerLine, starShape)
-                    .background(if (word.star) Color(0xFFFFF7E5) else Color.White)
-                    .clickable(onClick = onStar)
+                    .border(1.dp, starBorder, starShape)
+                    .background(starBackground)
+                    .bouncyClickable(role = Role.Button, pressedScale = 0.9f, onClick = onStar)
                     .semantics { contentDescription = if (word.star) "取消星标" else "标星" },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     painter = painterResource(if (word.star) R.drawable.ic_star_filled else R.drawable.ic_star_outline),
                     contentDescription = null,
-                    tint = if (word.star) LedgerGold else LedgerMuted,
-                    modifier = Modifier.size(18.dp),
+                    tint = starTint,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .graphicsLayer {
+                            scaleX = starPop
+                            scaleY = starPop
+                        },
                 )
             }
             OutlinePillButton(
@@ -622,7 +737,11 @@ private fun TabletBottomBar(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (study != null && study.canMarkPreviousWrong) {
+                AnimatedVisibility(
+                    visible = study != null && study.canMarkPreviousWrong,
+                    enter = fadeIn(tween(180)) + scaleIn(tween(200), initialScale = 0.8f),
+                    exit = fadeOut(tween(120)) + scaleOut(tween(130), targetScale = 0.9f),
+                ) {
                     TextButton(
                         onClick = { viewModel.correctPrevious(true) },
                         enabled = !state.studyBusy,
@@ -674,12 +793,21 @@ private fun TabletBottomBar(
                             modifier = Modifier.size(20.dp),
                         )
                     }
-                    Text(
-                        if (study != null) "1 / 1" else "${state.page + 1} / $pages",
-                        color = LedgerMuted,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(horizontal = 2.dp),
-                    )
+                    AnimatedContent(
+                        targetState = if (study != null) "1 / 1" else "${state.page + 1} / $pages",
+                        transitionSpec = {
+                            (fadeIn(tween(160)) + slideInHorizontally(tween(180)) { it / 3 }) togetherWith
+                                (fadeOut(tween(110)) + slideOutHorizontally(tween(130)) { -it / 3 }) using SizeTransform(clip = false)
+                        },
+                        label = "tabletPageIndicator",
+                    ) { label ->
+                        Text(
+                            label,
+                            color = LedgerMuted,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(horizontal = 2.dp),
+                        )
+                    }
                     IconButton(
                         onClick = { viewModel.changePage(1) },
                         enabled = study == null && state.page + 1 < pages && !state.studyBusy,

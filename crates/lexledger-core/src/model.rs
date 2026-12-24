@@ -50,13 +50,21 @@ pub struct Log {
 }
 
 /// Preserve the serialized FSRS card across algorithm and storage migrations.
+///
+/// `card` / `history` / `retry` belong to the ordered (正序) track. The
+/// `shuffled_*` fields are an independent FSRS track for graduated words so
+/// that shuffled review never moves the ordered schedule.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Progress {
     pub star: bool,
     pub card: Option<Value>,
     pub history: Vec<Log>,
     pub retry: Option<i64>,
+    pub shuffled_card: Option<Value>,
+    pub shuffled_history: Vec<Log>,
+    pub shuffled_retry: Option<i64>,
+    pub graduated_at: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -112,6 +120,8 @@ pub struct Snapshot {
 pub struct WriteBatch {
     pub prefs: Option<Settings>,
     pub books: Vec<Book>,
+    pub delete_books: Vec<String>,
+    pub reset_progress: Vec<String>,
     pub personal: Vec<(String, Personal)>,
     pub progress: Vec<(String, String, Progress)>,
 }

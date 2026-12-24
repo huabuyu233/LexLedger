@@ -66,6 +66,8 @@ CREATE TABLE imported_reviews(
 CREATE TABLE progress(
     id TEXT PRIMARY KEY, membership_id TEXT NOT NULL UNIQUE REFERENCES book_words(id),
     star INTEGER NOT NULL, card_json TEXT, retry_at INTEGER,
+    shuffled_card_json TEXT, shuffled_history_json TEXT NOT NULL DEFAULT '[]',
+    shuffled_retry_at INTEGER, graduated_at INTEGER,
     updated_at INTEGER NOT NULL, version INTEGER NOT NULL, deleted_at INTEGER
 );
 CREATE TABLE reviews(
@@ -313,6 +315,20 @@ impl Store {
             )
             .map_err(error)?;
         }
+        // Additive upgrade for databases created before the independent
+        // shuffled track existed. Existing ordered progress is left untouched.
+        if db
+            .prepare("SELECT shuffled_card_json FROM progress LIMIT 0")
+            .is_err()
+        {
+            db.execute_batch(
+                "ALTER TABLE progress ADD COLUMN shuffled_card_json TEXT;
+                 ALTER TABLE progress ADD COLUMN shuffled_history_json TEXT NOT NULL DEFAULT '[]';
+                 ALTER TABLE progress ADD COLUMN shuffled_retry_at INTEGER;
+                 ALTER TABLE progress ADD COLUMN graduated_at INTEGER;",
+            )
+            .map_err(error)?;
+        }
         // WAL is used only for the writable user database.
         db.execute_batch("PRAGMA journal_mode=WAL;")
             .map_err(error)?;
@@ -369,6 +385,8 @@ impl Store {
         if checkpoint.is_none()
             && batch.prefs.is_none()
             && batch.books.is_empty()
+            && batch.delete_books.is_empty()
+            && batch.reset_progress.is_empty()
             && batch.personal.is_empty()
             && batch.progress.is_empty()
         {
@@ -506,6 +524,20 @@ fn verify_migration(db: &Connection, expected: &WriteBatch) -> Result<(), String
         if progress.star != new.star
             || progress.card != new.card
             || progress.retry != new.retry
+            || progress.shuffled_card != new.shuffled_card
+            || progress.shuffled_retry != new.shuffled_retry
+            || progress.graduated_at != new.graduated_at
+            || progress.shuffled_history.len() != new.shuffled_history.len()
+            || progress
+                .shuffled_history
+                .iter()
+                .zip(&new.shuffled_history)
+                .any(|(old, new)| {
+                    old.ok != new.ok
+                        || old.at != new.at
+                        || old.practice != new.practice
+                        || (!old.id.is_empty() && old.id != new.id)
+                })
             || progress.history.len() != new.history.len()
             || progress.history.iter().zip(&new.history).any(|(old, new)| {
                 old.ok != new.ok
@@ -577,6 +609,35 @@ fn ensure_word(tx: &Transaction<'_>, key: &str, rev: i64, at: i64) -> Result<Str
 }
 
 fn write_batch(tx: &Transaction<'_>, batch: &WriteBatch, rev: i64, at: i64) -> Result<(), String> {
+    for id in &batch.delete_books {
+        let changed = tx
+            .execute(
+                "UPDATE books SET deleted_at=?1,updated_at=?1,version=version+1
+                 WHERE id=?2 AND deleted_at IS NULL",
+                params![at, id],
+            )
+            .map_err(error)?;
+        if changed != 0 {
+            change(tx, rev, "books", id, at)?;
+        }
+    }
+    for id in &batch.reset_progress {
+        tx.execute(
+            "DELETE FROM reviews WHERE progress_id IN (
+                SELECT p.id FROM progress p JOIN book_words bw ON bw.id=p.membership_id
+                WHERE bw.book_id=?1
+            )",
+            [id],
+        )
+        .map_err(error)?;
+        tx.execute(
+            "DELETE FROM progress WHERE membership_id IN (
+                SELECT id FROM book_words WHERE book_id=?1
+            )",
+            [id],
+        )
+        .map_err(error)?;
+    }
     for book in &batch.books {
         insert_book(tx, book, rev, at)?;
     }
@@ -721,13 +782,30 @@ fn put_progress(
         .ok_or_else(|| format!("找不到学习进度关联的词条 {book}/{key}"))?;
     let progress_id = stable_id("progress", &membership);
     let card = p.card.as_ref().map(json).transpose()?;
+    let shuffled_card = p.shuffled_card.as_ref().map(json).transpose()?;
+    let shuffled_history = json(&p.shuffled_history)?;
     tx.execute(
-        "INSERT INTO progress(id,membership_id,star,card_json,retry_at,updated_at,version)
-         VALUES(?1,?2,?3,?4,?5,?6,1)
+        "INSERT INTO progress(id,membership_id,star,card_json,retry_at,shuffled_card_json,
+           shuffled_history_json,shuffled_retry_at,graduated_at,updated_at,version)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,1)
          ON CONFLICT(membership_id) DO UPDATE SET star=excluded.star,card_json=excluded.card_json,
-           retry_at=excluded.retry_at,updated_at=excluded.updated_at,version=progress.version+1,
+           retry_at=excluded.retry_at,shuffled_card_json=excluded.shuffled_card_json,
+           shuffled_history_json=excluded.shuffled_history_json,
+           shuffled_retry_at=excluded.shuffled_retry_at,graduated_at=excluded.graduated_at,
+           updated_at=excluded.updated_at,version=progress.version+1,
            deleted_at=NULL",
-        params![progress_id, membership, p.star, card, p.retry, at],
+        params![
+            progress_id,
+            membership,
+            p.star,
+            card,
+            p.retry,
+            shuffled_card,
+            shuffled_history,
+            p.shuffled_retry,
+            p.graduated_at,
+            at
+        ],
     )
     .map_err(error)?;
     change(tx, rev, "progress", &progress_id, at)?;
@@ -988,7 +1066,8 @@ fn read_progress(db: &Connection, result: &mut Snapshot) -> Result<(), String> {
     }
     let mut stmt = db
         .prepare(
-            "SELECT bw.book_id,w.normalized_key,p.id,p.star,p.card_json,p.retry_at
+            "SELECT bw.book_id,w.normalized_key,p.id,p.star,p.card_json,p.retry_at,
+                    p.shuffled_card_json,p.shuffled_history_json,p.shuffled_retry_at,p.graduated_at
          FROM progress p JOIN book_words bw ON bw.id=p.membership_id
          JOIN global_words w ON w.id=bw.word_id JOIN books b ON b.id=bw.book_id
          WHERE p.deleted_at IS NULL AND bw.deleted_at IS NULL
@@ -1004,11 +1083,16 @@ fn read_progress(db: &Connection, result: &mut Snapshot) -> Result<(), String> {
                 r.get::<_, bool>(3)?,
                 r.get::<_, Option<String>>(4)?,
                 r.get::<_, Option<i64>>(5)?,
+                r.get::<_, Option<String>>(6)?,
+                r.get::<_, String>(7)?,
+                r.get::<_, Option<i64>>(8)?,
+                r.get::<_, Option<i64>>(9)?,
             ))
         })
         .map_err(error)?;
     for row in rows {
-        let (book, key, id, star, card, retry) = row.map_err(error)?;
+        let (book, key, id, star, card, retry, shuffled_card, shuffled_history, shuffled_retry, graduated_at) =
+            row.map_err(error)?;
         result.progress.insert(
             (book, key),
             Progress {
@@ -1016,6 +1100,10 @@ fn read_progress(db: &Connection, result: &mut Snapshot) -> Result<(), String> {
                 card: card.as_deref().map(parse).transpose()?,
                 retry,
                 history: history.remove(&id).unwrap_or_default(),
+                shuffled_card: shuffled_card.as_deref().map(parse).transpose()?,
+                shuffled_history: parse(&shuffled_history)?,
+                shuffled_retry,
+                graduated_at,
             },
         );
     }
@@ -1078,8 +1166,10 @@ mod tests {
                         practice: false,
                     }],
                     retry: Some(12),
+                    ..Default::default()
                 },
             )],
+            ..Default::default()
         };
         assert_eq!(store.save(0, &batch, 20).unwrap(), 1);
         assert!(store

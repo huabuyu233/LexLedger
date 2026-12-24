@@ -31,6 +31,8 @@
 | get_settings | 无 |
 | update_settings | changes |
 | select_book | bookId |
+| delete_book | bookId，删除词书及其学习进度；共享的助记、个人释义和已斩状态保留 |
+| reset_book | bookId，清空该书学习排期、打卡历史、星标和速刷位置；词书与共享个人记录保留 |
 | query_words | bookId，query、filter、chapter、offset、limit 可选 |
 | preview_text | text，extension 可选 |
 | preview_file | name，content 为字节数组 |

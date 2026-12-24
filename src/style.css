@@ -178,6 +178,21 @@ nav {
   border: 1px solid var(--line);
   background: var(--paper);
 }
+.book-tools {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.book-tools .add {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.add.danger {
+  color: #b42318;
+}
 .unitHead {
   font-size: 12px;
   color: var(--sub);
@@ -267,6 +282,83 @@ small,
   flex: none;
   gap: 6px;
   align-items: center;
+}
+.study-mode {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  flex: none;
+  height: 42px;
+  padding: 3px;
+  isolation: isolate;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--slot);
+}
+.study-mode-thumb {
+  position: absolute;
+  z-index: 0;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc(50% - 3px);
+  border-radius: 9px;
+  background: var(--paper);
+  box-shadow:
+    0 1px 2px #10203e1a,
+    0 2px 6px #10203e0f;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.study-mode[data-mode='shuffled'] .study-mode-thumb {
+  transform: translateX(100%);
+}
+.study-mode button {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--sub);
+  font-weight: 500;
+  line-height: 1.1;
+}
+.study-mode button span {
+  font-size: 12px;
+}
+.study-mode button small {
+  font-size: 9.5px;
+  font-weight: 500;
+  color: var(--sub);
+  opacity: 0.85;
+  transition:
+    color 200ms ease,
+    opacity 200ms ease;
+}
+.study-mode button[aria-pressed='true'] {
+  color: var(--accent);
+  font-weight: 650;
+}
+.study-mode button[aria-pressed='true'] small {
+  color: var(--accent);
+  opacity: 1;
+}
+.study-mode button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--accent);
+}
+.top .primary {
+  min-height: 42px;
+}
+.app:not(.motion) .study-mode-thumb {
+  transition: none;
 }
 .extra-modes button {
   color: var(--accent);
@@ -366,6 +458,12 @@ small,
 .primary:hover:not(:disabled) {
   background: #1645a8;
   color: white;
+}
+.primary.danger {
+  background: #b42318;
+}
+.primary.danger:hover:not(:disabled) {
+  background: #8f1d14;
 }
 .welcome {
   width: min(760px, 92%);
@@ -1200,5 +1298,296 @@ html[data-switching] .app .toolbar {
   .answer .cell,
   .answer .marks button {
     animation: enter-view 170ms ease-out;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Micro-interactions for every-day actions. Everything here is scoped to
+   .app.motion, so the existing "界面动效" setting (开启 / 跟随系统 / 关闭) and
+   prefers-reduced-motion continue to switch all of it off together.
+   Timings stay in the 140-360 ms range: quick acknowledgement, never a show.
+--------------------------------------------------------------------------- */
+.count-pop {
+  font-weight: inherit;
+}
+.theme-icon,
+.peek-label {
+  display: inline-flex;
+  align-items: center;
+}
+.peek-label {
+  gap: 8px;
+}
+.app.motion .count-pop {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+  animation: count-pop 280ms cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+@keyframes count-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.72);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-1px) scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.app.motion .theme-icon {
+  animation: theme-icon-in 360ms cubic-bezier(0.34, 1.3, 0.64, 1);
+}
+@keyframes theme-icon-in {
+  from {
+    opacity: 0;
+    transform: rotate(-70deg) scale(0.3);
+  }
+}
+
+.app.motion button {
+  transition:
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 170ms,
+    color 170ms,
+    border-color 170ms,
+    box-shadow 180ms;
+}
+.app.motion .primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 5px 14px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+.app.motion .primary:active:not(:disabled) {
+  transform: translateY(0) scale(0.97);
+  box-shadow: none;
+}
+.app.motion .tabs button:hover:not(:disabled),
+.app.motion .book-tools button:hover:not(:disabled),
+.app.motion .extra-modes button:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+.app.motion .units button:hover:not(:disabled) {
+  transform: translateX(3px);
+}
+.app.motion .units button.selected {
+  animation: tab-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.app.motion .tabs button.selected {
+  animation: tab-pop 240ms cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+@keyframes tab-in {
+  from {
+    opacity: 0.45;
+    transform: translateX(-5px) scale(0.97);
+  }
+}
+@keyframes tab-pop {
+  0% {
+    opacity: 0.55;
+    transform: translateY(3px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.app.motion .drop {
+  transition:
+    border-color 180ms,
+    background-color 180ms,
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.app.motion .drop:hover:not(:disabled) {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+.app.motion .drop:active:not(:disabled) {
+  transform: scale(0.99);
+}
+.app.motion .paste,
+.app.motion .profile-sync-settings details,
+.app.motion .directory-confirm {
+  transition:
+    border-color 180ms,
+    box-shadow 180ms,
+    background-color 180ms;
+}
+.app.motion .paste:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.app.motion .tools svg,
+.app.motion .marks svg,
+.app.motion .marks i {
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 160ms;
+}
+.app.motion .tools button:hover svg {
+  transform: scale(1.12) rotate(-4deg);
+}
+.app.motion .marks button:hover {
+  transform: translateY(-1px);
+}
+.app.motion .star {
+  display: inline-block;
+  transform-origin: center;
+  animation: star-pop 340ms cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+@keyframes star-pop {
+  0% {
+    transform: scale(0.35) rotate(-28deg);
+  }
+  58% {
+    transform: scale(1.28) rotate(10deg);
+  }
+  100% {
+    transform: scale(1) rotate(0);
+  }
+}
+.app.motion .marks i {
+  animation: badge-pop 260ms cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+@keyframes badge-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.35);
+  }
+}
+.app.motion .row .term strong {
+  transition:
+    color 200ms,
+    opacity 200ms;
+}
+.app.motion .cut .term strong {
+  opacity: 0.72;
+}
+
+.app.motion .answer .term {
+  animation: reveal-in 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.app.motion .study-item .row.answer {
+  animation: answer-flash 440ms ease-out;
+}
+@keyframes answer-flash {
+  from {
+    background-color: color-mix(in srgb, var(--accent) 15%, transparent);
+  }
+}
+
+.app.motion .peek-label {
+  animation: swap-in 190ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes swap-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+}
+.app.motion .speed-answer > * {
+  animation: reveal-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.app.motion .speed-answer > *:nth-child(2) {
+  animation-delay: 36ms;
+}
+.app.motion .speed-answer > *:nth-child(3) {
+  animation-delay: 72ms;
+}
+
+.app.motion .return-current,
+.app.motion .preview,
+.app.motion .error,
+.app.motion .speed [role='alert'],
+.app.motion .profile-sync-confirm,
+.app.motion .profile-sync-warning {
+  animation: reveal-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes reveal-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+}
+
+.app.motion dialog[open] {
+  animation: modal-in 250ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.965);
+  }
+}
+
+.app.motion input,
+.app.motion textarea,
+.app.motion select {
+  transition:
+    border-color 180ms,
+    box-shadow 180ms,
+    background-color 180ms,
+    color 180ms;
+}
+.app.motion .search {
+  transition:
+    box-shadow 180ms,
+    background-color 180ms;
+}
+.app.motion .search:focus-within {
+  background: var(--paper);
+  box-shadow:
+    0 0 0 1.5px var(--accent),
+    0 4px 14px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.app.motion .cell {
+  transition:
+    background-color 160ms,
+    box-shadow 180ms;
+}
+.app.motion .cell:focus {
+  animation: cell-focus 240ms ease-out;
+}
+@keyframes cell-focus {
+  from {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+}
+.app.motion input[type='checkbox'] {
+  transition: transform 140ms cubic-bezier(0.34, 1.5, 0.64, 1);
+}
+.app.motion input[type='checkbox']:active {
+  transform: scale(0.86);
+}
+
+.app.motion .profile-sync-settings summary {
+  transition:
+    color 160ms,
+    background-color 160ms;
+}
+.app.motion .profile-sync-settings summary:hover {
+  background: var(--slot);
+}
+.app.motion .profile-sync-settings details[open] .profile-sync-content {
+  animation: reveal-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.app.motion .licenses[open] > pre {
+  animation: reveal-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.app.motion .key-grid button[aria-pressed='true'] {
+  transform: translateY(-1px);
+}
+.app.motion .key-grid button[aria-pressed='true'] kbd {
+  animation: key-pop 260ms cubic-bezier(0.34, 1.5, 0.64, 1);
+}
+@keyframes key-pop {
+  from {
+    opacity: 0.4;
+    transform: translateY(4px) scale(0.6);
   }
 }

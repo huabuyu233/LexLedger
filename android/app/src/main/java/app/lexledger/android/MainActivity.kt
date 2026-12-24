@@ -10,6 +10,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -232,6 +240,15 @@ private fun LexLedgerRoot(vm: LedgerViewModel = viewModel()) {
                                     scope.launch { drawerState.close() }
                                     showSettings = true
                                 },
+                                onResetBook = { bookId ->
+                                    scope.launch { drawerState.close() }
+                                    vm.resetBook(bookId)
+                                },
+                                onDeleteBook = { bookId ->
+                                    scope.launch { drawerState.close() }
+                                    vm.deleteBook(bookId)
+                                },
+                                busy = state.bookBusy,
                             )
                         },
                     ) {
@@ -257,11 +274,25 @@ private fun LexLedgerRoot(vm: LedgerViewModel = viewModel()) {
                 modifier = Modifier.align(Alignment.BottomCenter),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                state.notice?.let { notice ->
-                    StatusNotice(text = notice, onDismiss = { vm.clearNotice() })
+                AnimatedContent(
+                    targetState = state.notice,
+                    transitionSpec = {
+                        (fadeIn(tween(200)) + slideInVertically(tween(240, easing = LedgerMotion.EnterEase)) { it / 2 }) togetherWith
+                            (fadeOut(tween(140)) + slideOutVertically(tween(180)) { it / 3 }) using SizeTransform(clip = false)
+                    },
+                    label = "statusNotice",
+                ) { notice ->
+                    if (notice != null) StatusNotice(text = notice, onDismiss = { vm.clearNotice() })
                 }
-                state.error?.let { error ->
-                    ErrorNotice(text = error, onDismiss = { vm.dismissError() })
+                AnimatedContent(
+                    targetState = state.error,
+                    transitionSpec = {
+                        (fadeIn(tween(200)) + slideInVertically(tween(240, easing = LedgerMotion.EnterEase)) { it / 2 }) togetherWith
+                            (fadeOut(tween(140)) + slideOutVertically(tween(180)) { it / 3 }) using SizeTransform(clip = false)
+                    },
+                    label = "errorNotice",
+                ) { error ->
+                    if (error != null) ErrorNotice(text = error, onDismiss = { vm.dismissError() })
                 }
             }
         }

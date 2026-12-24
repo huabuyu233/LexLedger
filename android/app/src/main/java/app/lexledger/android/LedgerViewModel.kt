@@ -101,9 +101,13 @@ data class LedgerUiState(
     val study: StudySummary? = null,
     val sessionRows: List<SessionRow> = emptyList(),
     val activeRow: SessionRow? = null,
+    val pendingAnswer: PendingAnswer? = null,
     val fullStudyRows: Boolean = false,
+    val phoneHistory: List<SessionRow> = emptyList(),
+    val reviewedRow: SessionRow? = null,
     val revealedWords: Map<String, WordItem> = emptyMap(),
     val studyBusy: Boolean = false,
+    val bookBusy: Boolean = false,
     val importPreview: DraftPreview? = null,
     val importDefaultName: String = "",
     val importBusy: Boolean = false,
@@ -207,8 +211,11 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                 study = validStudy,
                 sessionRows = if (validStudy == null) emptyList() else _state.value.sessionRows,
                 activeRow = if (validStudy == null) null else _state.value.activeRow,
+                pendingAnswer = if (validStudy == null || changedBook) null else _state.value.pendingAnswer,
                 revealedWords = if (validStudy == null) emptyMap() else _state.value.revealedWords,
                 fullStudyRows = if (validStudy == null) false else _state.value.fullStudyRows,
+                phoneHistory = if (validStudy == null || changedBook) emptyList() else _state.value.phoneHistory,
+                reviewedRow = if (validStudy == null || changedBook) null else _state.value.reviewedRow,
                 chapter = if (changedBook) null else _state.value.chapter,
                 filter = if (changedBook) WordFilter.ALL else _state.value.filter,
                 query = if (changedBook) "" else _state.value.query,
@@ -243,7 +250,10 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                     study = next.study,
                     sessionRows = next.sessionRows,
                     activeRow = next.activeRow,
+                    pendingAnswer = next.pendingAnswer,
                     fullStudyRows = next.fullStudyRows,
+                    phoneHistory = next.phoneHistory,
+                    reviewedRow = next.reviewedRow,
                     revealedWords = next.revealedWords,
                 )
             }
@@ -321,7 +331,10 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                         study = null,
                         sessionRows = emptyList(),
                         activeRow = null,
+                        pendingAnswer = null,
                         fullStudyRows = false,
+                        phoneHistory = emptyList(),
+                        reviewedRow = null,
                         revealedWords = emptyMap(),
                         studyBusy = false,
                     )
@@ -404,7 +417,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                     _state.update {
                         it.copy(
                             studyBusy = false,
-                            notice = if (mode == "shuffled") "还没有可随机复习的已学单词" else "当前没有需要复习的单词",
+                            notice = "当前没有需要复习的单词",
                         )
                     }
                     return@launch
@@ -414,7 +427,10 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                         study = summary,
                         sessionRows = emptyList(),
                         activeRow = null,
+                        pendingAnswer = null,
                         fullStudyRows = fullRows,
+                        phoneHistory = emptyList(),
+                        reviewedRow = null,
                         revealedWords = emptyMap(),
                         chapter = null,
                         filter = WordFilter.ALL,
@@ -460,7 +476,10 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                     it.copy(
                         study = latest,
                         sessionRows = all,
+                        pendingAnswer = null,
                         fullStudyRows = true,
+                        phoneHistory = emptyList(),
+                        reviewedRow = null,
                         studyBusy = false,
                     )
                 }
@@ -482,7 +501,10 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                     it.copy(
                         study = window.session,
                         activeRow = row,
+                        pendingAnswer = null,
                         fullStudyRows = false,
+                        phoneHistory = emptyList(),
+                        reviewedRow = null,
                         studyBusy = false,
                     )
                 }
@@ -525,6 +547,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     fun ensurePhoneStudy() {
         val current = _state.value
         val study = current.study ?: return
+        if (current.pendingAnswer != null) return
         if (!current.fullStudyRows && (study.remaining == 0 || current.activeRow != null)) return
         viewModelScope.launch {
             _state.update { it.copy(studyBusy = true) }
@@ -533,6 +556,10 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun answer(ok: Boolean, fullRows: Boolean) {
+        if (!fullRows) {
+            answerPhone(ok)
+            return
+        }
         val current = _state.value
         val study = current.study ?: return
         if (current.studyBusy) return
@@ -569,6 +596,267 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                 } else {
                     _state.update { it.copy(studyBusy = false, error = userFacingError(error)) }
                 }
+            } catch (error: Exception) {
+                _state.update { it.copy(studyBusy = false, error = userFacingError(error)) }
+            }
+        }
+    }
+
+    fun answerPhone(ok: Boolean) {
+        val current = _state.value
+        val study = current.study ?: return
+        val row = current.activeRow?.takeIf { it.state == "active" } ?: return
+        if (current.studyBusy || current.pendingAnswer != null) return
+        viewModelScope.launch {
+            _state.update { it.copy(studyBusy = true, error = null) }
+            try {
+                val summary = parseStudySummary(
+                    repository.call(
+                        "answer",
+                        JSONObject()
+                            .put("sessionId", study.id)
+                            .put("taskId", row.taskId)
+                            .put("ok", ok)
+                            .put("atMs", System.currentTimeMillis()),
+                    ),
+                )
+                val answered = fetchAnsweredRow(study.id, summary.completed)
+                val word = answered?.word ?: parseWord(
+                    repository.call(
+                        "get_word",
+                        JSONObject().put("bookId", study.bookId).put("wordId", row.word.wordId),
+                    ),
+                )
+                _state.update {
+                    it.copy(
+                        study = summary,
+                        activeRow = null,
+                        pendingAnswer = PendingAnswer(
+                            taskId = row.taskId,
+                            ok = answered?.ok ?: ok,
+                            word = word,
+                            canCorrect = answered?.canCorrect ?: true,
+                        ),
+                        reviewedRow = null,
+                        revealedWords = it.revealedWords + (word.wordId to word),
+                        studyBusy = false,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _state.update { it.copy(studyBusy = false, error = userFacingError(error)) }
+            }
+        }
+    }
+
+    fun changePendingPhoneAnswer() {
+        val current = _state.value
+        val study = current.study ?: return
+        val pending = current.pendingAnswer ?: return
+        if (current.studyBusy || !pending.canCorrect) return
+        viewModelScope.launch {
+            _state.update { it.copy(studyBusy = true, error = null) }
+            try {
+                val nextOk = !pending.ok
+                val summary = parseStudySummary(
+                    repository.call(
+                        "correct_answer",
+                        JSONObject()
+                            .put("sessionId", study.id)
+                            .put("answerId", pending.taskId)
+                            .put("ok", nextOk),
+                    ),
+                )
+                val answered = fetchAnsweredRow(study.id, summary.completed)
+                val word = answered?.word ?: pending.word
+                _state.update {
+                    it.copy(
+                        study = summary,
+                        pendingAnswer = pending.copy(
+                            ok = answered?.ok ?: nextOk,
+                            word = word,
+                            canCorrect = answered?.canCorrect ?: pending.canCorrect,
+                        ),
+                        revealedWords = it.revealedWords + (word.wordId to word),
+                        studyBusy = false,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _state.update { it.copy(studyBusy = false, error = userFacingError(error)) }
+            }
+        }
+    }
+
+    fun nextPhoneWord() {
+        val current = _state.value
+        val study = current.study ?: return
+        if (current.pendingAnswer == null || current.studyBusy) return
+        viewModelScope.launch {
+            _state.update { it.copy(studyBusy = true, error = null, pendingAnswer = null, reviewedRow = null) }
+            loadStudyWindow(fullRows = false, autoRevealActive = false)
+        }
+    }
+
+    private suspend fun fetchAnsweredRow(sessionId: String, completed: Int): SessionRow? {
+        if (completed <= 0) return null
+        val window = parseSessionWindow(
+            repository.call(
+                "get_session_window",
+                JSONObject()
+                    .put("sessionId", sessionId)
+                    .put("offset", completed - 1)
+                    .put("limit", 1),
+            ),
+        )
+        return window.rows.lastOrNull { it.state == "answered" }
+    }
+
+    private suspend fun fetchAnsweredRowAt(sessionId: String, position: Int): SessionRow? {
+        if (position < 0) return null
+        val window = parseSessionWindow(
+            repository.call(
+                "get_session_window",
+                JSONObject()
+                    .put("sessionId", sessionId)
+                    .put("offset", position)
+                    .put("limit", 1),
+            ),
+        )
+        return window.rows.lastOrNull { it.state == "answered" && it.position == position }
+    }
+
+    private suspend fun fetchActiveRow(sessionId: String, completed: Int): SessionRow? {
+        val window = parseSessionWindow(
+            repository.call(
+                "get_session_window",
+                JSONObject()
+                    .put("sessionId", sessionId)
+                    .put("offset", completed)
+                    .put("limit", 1),
+            ),
+        )
+        return window.rows.firstOrNull { it.state == "active" && it.position == completed }
+    }
+
+    /**
+     * Phone study: swipe left (or otherwise request older) to review a previously answered
+     * word from this session. The live card sits at position [StudySummary.completed] when
+     * the next word is still unanswered, or at completed - 1 while the latest answer is
+     * held as pending.
+     */
+    fun previousReviewedPhoneWord() {
+        val current = _state.value
+        val study = current.study ?: return
+        if (current.studyBusy || current.fullStudyRows) return
+        val livePosition = if (current.pendingAnswer != null) study.completed - 1 else study.completed
+        val target = current.reviewedRow?.position?.minus(1) ?: (livePosition - 1)
+        if (target < 0 || target >= study.completed) return
+        openReviewedPhoneRow(target)
+    }
+
+    /** Phone study: move forward from a reviewed history word; at the live edge return to the live card. */
+    fun nextReviewedPhoneWord() {
+        val current = _state.value
+        val study = current.study ?: return
+        if (current.studyBusy || current.fullStudyRows) return
+        val reviewing = current.reviewedRow ?: return
+        val liveBoundary = if (current.pendingAnswer != null) study.completed - 1 else study.completed
+        val nextPosition = reviewing.position + 1
+        if (nextPosition >= liveBoundary) {
+            _state.update { it.copy(reviewedRow = null) }
+        } else if (nextPosition < study.completed) {
+            openReviewedPhoneRow(nextPosition)
+        }
+    }
+
+    private fun openReviewedPhoneRow(position: Int) {
+        val current = _state.value
+        val study = current.study ?: return
+        if (position < 0 || position >= study.completed) return
+        val cached = current.phoneHistory.firstOrNull { it.position == position && it.state == "answered" }
+        if (cached != null) {
+            _state.update { it.copy(reviewedRow = cached, error = null) }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(studyBusy = true, error = null) }
+            try {
+                val start = (position - HISTORY_BATCH_SIZE + 1).coerceAtLeast(0)
+                val window = parseSessionWindow(
+                    repository.call(
+                        "get_session_window",
+                        JSONObject()
+                            .put("sessionId", study.id)
+                            .put("offset", start)
+                            .put("limit", position - start + 1),
+                    ),
+                )
+                val answered = window.rows.filter { it.state == "answered" && it.position < study.completed }
+                val target = answered.lastOrNull { it.position == position }
+                    ?: throw LedgerApiException("not_found", "找不到这条作答记录")
+                _state.update { state ->
+                    state.copy(
+                        phoneHistory = (state.phoneHistory + answered)
+                            .distinctBy { it.position }
+                            .sortedBy { it.position },
+                        reviewedRow = target,
+                        revealedWords = state.revealedWords + (target.word.wordId to target.word),
+                        studyBusy = false,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _state.update { it.copy(studyBusy = false, error = userFacingError(error)) }
+            }
+        }
+    }
+
+    /** Phone study: toggle the verdict of the reviewed history word (改对 / 改错). */
+    fun correctReviewedPhoneWord() {
+        val current = _state.value
+        val study = current.study ?: return
+        val row = current.reviewedRow ?: return
+        if (current.studyBusy || !row.canCorrect) return
+        val answerId = row.answerId ?: row.taskId
+        val nextOk = row.ok != true
+        viewModelScope.launch {
+            _state.update { it.copy(studyBusy = true, error = null) }
+            try {
+                val summary = parseStudySummary(
+                    repository.call(
+                        "correct_answer",
+                        JSONObject()
+                            .put("sessionId", study.id)
+                            .put("answerId", answerId)
+                            .put("ok", nextOk),
+                    ),
+                )
+                val updated = fetchAnsweredRowAt(study.id, row.position) ?: row.copy(ok = nextOk)
+                val active = fetchActiveRow(study.id, summary.completed)
+                _state.update { state ->
+                    val pending = state.pendingAnswer
+                    val updatedPending = if (pending != null && pending.taskId == answerId && row.position == summary.completed - 1) {
+                        pending.copy(ok = updated.ok ?: nextOk, word = updated.word, canCorrect = updated.canCorrect)
+                    } else {
+                        pending
+                    }
+                    state.copy(
+                        study = summary,
+                        reviewedRow = updated,
+                        phoneHistory = (state.phoneHistory.filter { it.position != updated.position } + updated)
+                            .sortedBy { it.position },
+                        pendingAnswer = updatedPending,
+                        activeRow = if (state.pendingAnswer == null) active else state.activeRow,
+                        revealedWords = state.revealedWords + (updated.word.wordId to updated.word),
+                        studyBusy = false,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 _state.update { it.copy(studyBusy = false, error = userFacingError(error)) }
             }
@@ -637,7 +925,10 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                     study = null,
                     sessionRows = emptyList(),
                     activeRow = null,
+                    pendingAnswer = null,
                     fullStudyRows = false,
+                    phoneHistory = emptyList(),
+                    reviewedRow = null,
                     studyBusy = false,
                     revealedWords = emptyMap(),
                     notice = "已退出背诵",
@@ -725,6 +1016,15 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                 activeRow = current.activeRow?.let { row ->
                     if (row.word.wordId == wordId) row.copy(word = transform(row.word)) else row
                 },
+                pendingAnswer = current.pendingAnswer?.let { pending ->
+                    if (pending.word.wordId == wordId) pending.copy(word = transform(pending.word)) else pending
+                },
+                reviewedRow = current.reviewedRow?.let { row ->
+                    if (row.word.wordId == wordId) row.copy(word = transform(row.word)) else row
+                },
+                phoneHistory = current.phoneHistory.map { row ->
+                    if (row.word.wordId == wordId) row.copy(word = transform(row.word)) else row
+                },
                 revealedWords = current.revealedWords.mapValues { (key, value) ->
                     if (key == wordId) transform(value) else value
                 },
@@ -773,7 +1073,15 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                     } catch (error: LedgerApiException) {
                         if (error.code == "stale_session") {
                             _state.update {
-                                it.copy(study = null, sessionRows = emptyList(), activeRow = null, studyBusy = false)
+                                it.copy(
+                                    study = null,
+                                    sessionRows = emptyList(),
+                                    activeRow = null,
+                                    pendingAnswer = null,
+                                    phoneHistory = emptyList(),
+                                    reviewedRow = null,
+                                    studyBusy = false,
+                                )
                             }
                             reloadLibrary()
                         } else {
@@ -832,6 +1140,86 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         _state.update { it.copy(error = message) }
     }
 
+    fun resetBook(bookId: String) {
+        if (_state.value.bookBusy) return
+        viewModelScope.launch {
+            _state.update { it.copy(bookBusy = true, error = null, notice = null) }
+            try {
+                _state.value.study?.let { study ->
+                    try {
+                        repository.call("end_session", JSONObject().put("sessionId", study.id))
+                    } catch (_: Exception) {
+                    }
+                }
+                val name = _state.value.books.firstOrNull { it.id == bookId }?.name ?: "当前词书"
+                repository.call("reset_book", JSONObject().put("bookId", bookId))
+                _state.update {
+                    it.copy(
+                        study = null,
+                        sessionRows = emptyList(),
+                        activeRow = null,
+                        pendingAnswer = null,
+                        fullStudyRows = false,
+                        phoneHistory = emptyList(),
+                        reviewedRow = null,
+                        revealedWords = emptyMap(),
+                        chapter = null,
+                        filter = WordFilter.ALL,
+                        query = "",
+                        page = 0,
+                        bookBusy = false,
+                        notice = "已重置《$name》全部学习进度",
+                    )
+                }
+                refreshAllNow(initial = false)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _state.update { it.copy(bookBusy = false, error = userFacingError(error)) }
+            }
+        }
+    }
+
+    fun deleteBook(bookId: String) {
+        if (_state.value.bookBusy) return
+        viewModelScope.launch {
+            _state.update { it.copy(bookBusy = true, error = null, notice = null) }
+            try {
+                _state.value.study?.let { study ->
+                    try {
+                        repository.call("end_session", JSONObject().put("sessionId", study.id))
+                    } catch (_: Exception) {
+                    }
+                }
+                val name = _state.value.books.firstOrNull { it.id == bookId }?.name ?: "当前词书"
+                repository.call("delete_book", JSONObject().put("bookId", bookId))
+                _state.update {
+                    it.copy(
+                        study = null,
+                        sessionRows = emptyList(),
+                        activeRow = null,
+                        pendingAnswer = null,
+                        fullStudyRows = false,
+                        phoneHistory = emptyList(),
+                        reviewedRow = null,
+                        revealedWords = emptyMap(),
+                        chapter = null,
+                        filter = WordFilter.ALL,
+                        query = "",
+                        page = 0,
+                        bookBusy = false,
+                        notice = "已删除《$name》",
+                    )
+                }
+                refreshAllNow(initial = false)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _state.update { it.copy(bookBusy = false, error = userFacingError(error)) }
+            }
+        }
+    }
+
     fun confirmImport(name: String, includeAnki: Boolean) {
         val preview = _state.value.importPreview ?: return
         if (_state.value.importBusy) return
@@ -854,7 +1242,10 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                         study = null,
                         sessionRows = emptyList(),
                         activeRow = null,
+                        pendingAnswer = null,
                         fullStudyRows = false,
+                        phoneHistory = emptyList(),
+                        reviewedRow = null,
                         revealedWords = emptyMap(),
                         chapter = null,
                         filter = WordFilter.ALL,
@@ -896,5 +1287,6 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
 
     companion object {
         const val PAGE_SIZE = 80
+        private const val HISTORY_BATCH_SIZE = 24
     }
 }

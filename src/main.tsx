@@ -40,9 +40,8 @@ import {
   ChevronRight,
   Feather,
   ClipboardList,
-  Shuffle,
-  Zap,
   Download,
+  Trash2,
 } from 'lucide-react'
 import {
   db,
@@ -645,11 +644,9 @@ function Study({
     return () => window.removeEventListener('keydown', keys)
   }, [word, cursor, animated, view.current, view.extent])
   const phase = !q
-    ? shuffled && !cursor
-      ? '还没有可抽查的词'
-      : '本轮完成'
+    ? '本轮完成'
     : shuffled
-      ? '乱序抽查'
+      ? '乱序背诵'
       : q.practice
         ? '错词回炉'
         : db.details(word).card
@@ -659,7 +656,10 @@ function Study({
     <>
       <div className="toolbar study-toolbar">
         <strong>
-          {phase} · 剩余 {s.queue.length}
+          {phase} · 剩余{' '}
+          <b className="count-pop" key={s.queue.length}>
+            {s.queue.length}
+          </b>
         </strong>
         <button
           disabled={!db.canMarkPreviousWrong}
@@ -731,7 +731,7 @@ function Study({
           })}
           {!q && (
             <div className="finish" style={{ top: view.current }}>
-              {shuffled && !cursor ? '先在主线学习一些单词，再来乱序抽查。' : '本轮已完成'}
+              本轮已完成
               <button className="primary" onClick={() => changeMode(false, animated)}>
                 返回词表
               </button>
@@ -774,14 +774,15 @@ function App() {
   const [readError, setReadError] = useState('')
   const [requestKey, retryRead] = useReducer((n) => n + 1, 0)
   const [, refresh] = useReducer((n) => n + 1, 0)
-  const [dialog, D] = useState<'import' | 'settings' | Word | null>(null),
+  const [dialog, D] = useState<'import' | 'settings' | 'reset' | 'delete' | Word | null>(null),
     [chapter, C] = useState(''),
     [filter, F] = useState('全部'),
     [search, Q] = useState(''),
     [page, P] = useState(0),
     [browseFold, setBrowseFold] = useState(false),
     [studyFold, setStudyFold] = useState(true),
-    [jump, setJump] = useState<{ unit: string } | null>(null)
+    [jump, setJump] = useState<{ unit: string } | null>(null),
+    [studyMode, setStudyMode] = useState<'main' | 'shuffled'>('main')
   const studying = !!db.session
   const fold = quick || (studying ? studyFold : browseFold)
   const [reduced, setReduced] = useState(
@@ -800,10 +801,33 @@ function App() {
   const units = useMemo(() => Array.from(new Set(words.map((w) => w.unit))), [book])
   const summary = useMemo(() => {
     if (db.session)
-      return { fresh: db.session.fresh, due: db.session.queue.length - db.session.fresh }
-    const plan = db.plan()
-    return { fresh: plan.fresh.length, due: plan.due.length + plan.practice.length }
+      return {
+        fresh: db.session.fresh,
+        due: db.session.queue.length - db.session.fresh,
+        graduated: 0,
+        shuffledDue: 0,
+        shuffledPractice: 0,
+        shuffledNew: 0,
+      }
+    const plan = db.plan() as {
+      fresh: { length: number }
+      due: { length: number }
+      practice: { length: number }
+      graduated?: number
+      shuffledDue?: number
+      shuffledPractice?: number
+      shuffledNew?: number
+    }
+    return {
+      fresh: plan.fresh.length,
+      due: plan.due.length + plan.practice.length,
+      graduated: plan.graduated ?? 0,
+      shuffledDue: plan.shuffledDue ?? 0,
+      shuffledPractice: plan.shuffledPractice ?? 0,
+      shuffledNew: plan.shuffledNew ?? 0,
+    }
   }, [book, db.session, db.hour, db.version])
+  const shuffledAvailable = summary.shuffledDue + summary.shuffledPractice + summary.shuffledNew
   const current = chapter || units[0]
   const all = search.trim() || filter !== '全部'
   const list = useMemo(
@@ -894,6 +918,30 @@ function App() {
     await db.flush()
     if (!db.error) D('settings')
   }
+  async function resetBook() {
+    if (!native || !book) return
+    try {
+      await db.flush()
+      if (db.error) throw Error(db.error)
+      await native.resetBook(book.id)
+      reset()
+    } catch (e) {
+      setReadError(String(e))
+      D(null)
+    }
+  }
+  async function deleteBook() {
+    if (!native || !book) return
+    try {
+      await db.flush()
+      if (db.error) throw Error(db.error)
+      await native.deleteBook(book.id)
+      reset()
+    } catch (e) {
+      setReadError(String(e))
+      D(null)
+    }
+  }
   async function download(bookOnly: boolean) {
     try {
       const content = bookOnly
@@ -951,6 +999,18 @@ function App() {
               <Plus />
               导入词书
             </button>
+            {desktop && (
+              <div className="book-tools">
+                <button className="add" onClick={() => D('reset')}>
+                  <RotateCcw />
+                  重学本词书
+                </button>
+                <button className="add danger" onClick={() => D('delete')}>
+                  <Trash2 />
+                  删除词书
+                </button>
+              </div>
+            )}
             <div className="unitHead">
               章节目录 <span>{units.length}</span>
             </div>
@@ -988,8 +1048,15 @@ function App() {
             <Settings2 />
             学习设置
           </button>
-          <button title="切换主题" onClick={() => db.preferences(db.hour, !db.dark)}>
-            {db.dark ? <Sun /> : <Moon />}
+          <button
+            className="theme-toggle"
+            title="切换主题"
+            aria-label="切换主题"
+            onClick={() => db.preferences(db.hour, !db.dark)}
+          >
+            <span className="theme-icon" key={db.dark ? 'sun' : 'moon'}>
+              {db.dark ? <Sun /> : <Moon />}
+            </span>
           </button>
         </div>
       </nav>
@@ -1007,13 +1074,36 @@ function App() {
           <h1>{book ? book.name : '单词簿'}</h1>
           {book && (
             <>
-              <span>{words.length} 词</span>
+              <span>
+                <b className="count-pop" key={words.length}>
+                  {words.length}
+                </b>{' '}
+                词
+              </span>
               <div className="right">
                 {quick
                   ? '极速过词'
                   : native?.session?.mode === 'shuffled'
-                    ? '乱序抽查'
-                    : summary.due + ' 待复习　' + summary.fresh + ' 未学'}
+                    ? '乱序背诵'
+                    : db.session ? (
+                        <>
+                          <b className="count-pop" key={'due-' + summary.due}>
+                            {summary.due}
+                          </b>{' '}
+                          待复习　
+                          <b className="count-pop" key={'fresh-' + summary.fresh}>
+                            {summary.fresh}
+                          </b>{' '}
+                          未学
+                        </>
+                      ) : (
+                        <>
+                          <b className="count-pop" key={'fresh-' + summary.fresh}>
+                            {summary.fresh}
+                          </b>{' '}
+                          未学
+                        </>
+                      )}
               </div>
               {quick ? (
                 <button className="primary" onClick={() => setQuick(false)}>
@@ -1030,32 +1120,38 @@ function App() {
                 </button>
               ) : (
                 <>
-                  {desktop && (
-                    <div className="extra-modes">
-                      <button
-                        title="打乱已学词，忘记的词回到主线"
-                        onClick={() => {
-                          setJump(null)
-                          setStudyFold(true)
-                          changeMode(true, animated, 'shuffled')
-                        }}
-                      >
-                        <Shuffle />
-                        乱序抽查
-                      </button>
-                      <button title="只记录浏览位置，不计入打卡" onClick={() => setQuick(true)}>
-                        <Zap />
-                        速刷
-                      </button>
-                    </div>
-                  )}
+                  <div
+                    className="study-mode"
+                    data-mode={studyMode}
+                    role="group"
+                    aria-label="选择背诵模式"
+                  >
+                    <span className="study-mode-thumb" />
+                    <button
+                      type="button"
+                      aria-pressed={studyMode === 'main'}
+                      onClick={() => setStudyMode('main')}
+                    >
+                      <span>正序背诵</span>
+                      <small>{summary.due} 待复习</small>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={studyMode === 'shuffled'}
+                      onClick={() => setStudyMode('shuffled')}
+                    >
+                      <span>乱序背诵</span>
+                      <small>{summary.shuffledDue + summary.shuffledPractice} 待复习</small>
+                    </button>
+                  </div>
                   <button
                     className="primary mode-switch"
                     key="start"
+                    disabled={studyMode === 'shuffled' && shuffledAvailable === 0}
                     onClick={() => {
                       setJump(null)
                       setStudyFold(true)
-                      changeMode(true, animated)
+                      changeMode(true, animated, studyMode)
                     }}
                   >
                     开始背诵 <ArrowRight />
@@ -1251,6 +1347,28 @@ function App() {
               ))}
             </details>
           </fieldset>
+        </Modal>
+      )}
+      {dialog === 'reset' && book && (
+        <Modal title="重学整个词书" close={() => D(null)}>
+          <p>
+            将清除《{book.name}》的全部学习进度、复习排期、打卡记录和星标，并重置极速过词位置。助记、个人释义和已斩状态保留。此操作无法撤销。
+          </p>
+          <div className="actions">
+            <button onClick={() => D(null)}>取消</button>
+            <button className="primary" onClick={resetBook}>确认重学</button>
+          </div>
+        </Modal>
+      )}
+      {dialog === 'delete' && book && (
+        <Modal title="删除词书" close={() => D(null)}>
+          <p>
+            将删除《{book.name}》及其全部学习进度，删除后无法恢复。跨词书共享的助记、个人释义和已斩状态不会被删除。
+          </p>
+          <div className="actions">
+            <button onClick={() => D(null)}>取消</button>
+            <button className="primary danger" onClick={deleteBook}>确认删除</button>
+          </div>
         </Modal>
       )}
       {chosen && dialog && typeof dialog === 'object' && (

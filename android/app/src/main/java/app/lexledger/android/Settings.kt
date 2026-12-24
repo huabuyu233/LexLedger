@@ -2,6 +2,11 @@ package app.lexledger.android
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -120,9 +125,15 @@ private fun SettingsSection(
                 Text(title, color = SettingsInk, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(subtitle, color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
             }
-            Text(if (expanded) "收起" else "展开", color = SettingsBlue, style = MaterialTheme.typography.labelLarge)
+            AnimatedContent(
+                targetState = expanded,
+                transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(110)) },
+                label = "settingsSectionToggle",
+            ) { open ->
+                Text(if (open) "收起" else "展开", color = SettingsBlue, style = MaterialTheme.typography.labelLarge)
+            }
         }
-        if (expanded) {
+        CollapsibleSection(expanded) {
             HorizontalDivider(color = SettingsLine)
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
         }
@@ -367,10 +378,11 @@ fun SettingsDialog(call: suspend (String, JSONObject) -> JSONObject, onReload: (
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         MaterialTheme(colorScheme = colors) {
-            Surface(
+            AnimatedDialogSurface(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
                     .widthIn(max = 520.dp).fillMaxWidth().heightIn(max = 760.dp),
                 shape = RoundedCornerShape(24.dp), color = Color.White, tonalElevation = 0.dp,
+                shadowElevation = 8.dp,
             ) {
                 Column {
                     Row(

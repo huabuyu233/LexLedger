@@ -71,7 +71,15 @@ export class DesktopLedger {
   onChange = () => {}
   private views = new WeakMap<Word, Details>()
   private ids = new WeakMap<Word, string>()
-  private counts = { due: 0, fresh: 0, practice: 0 }
+  private counts = {
+    due: 0,
+    fresh: 0,
+    practice: 0,
+    graduated: 0,
+    shuffledDue: 0,
+    shuffledPractice: 0,
+    shuffledNew: 0,
+  }
   private tail = Promise.resolve()
   private pending = 0
   private failed: (() => Promise<void>)[] = []
@@ -153,7 +161,15 @@ export class DesktopLedger {
   }
   plan() {
     const c = this.counts
-    return { fresh: { length: c.fresh }, due: { length: c.due }, practice: { length: c.practice } }
+    return {
+      fresh: { length: c.fresh },
+      due: { length: c.due },
+      practice: { length: c.practice },
+      graduated: c.graduated,
+      shuffledDue: c.shuffledDue,
+      shuffledPractice: c.shuffledPractice,
+      shuffledNew: c.shuffledNew,
+    }
   }
   private cache(book: Book, row: View) {
     const w = book.words[row.number - 1]
@@ -199,6 +215,26 @@ export class DesktopLedger {
   select(id: string) {
     return this.enqueue(async () => {
       await desktopCall('select_book', { bookId: id })
+      await this.load()
+    })
+  }
+  resetBook(id = this.active) {
+    return this.enqueue(async () => {
+      if (this.session) {
+        await desktopCall('end_session', { sessionId: this.session.id })
+        this.session = undefined
+      }
+      await desktopCall('reset_book', { bookId: id })
+      await this.load()
+    })
+  }
+  deleteBook(id = this.active) {
+    return this.enqueue(async () => {
+      if (this.session) {
+        await desktopCall('end_session', { sessionId: this.session.id })
+        this.session = undefined
+      }
+      await desktopCall('delete_book', { bookId: id })
       await this.load()
     })
   }
