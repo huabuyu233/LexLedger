@@ -137,6 +137,7 @@ impl Core {
             let data = store.load().map_err(storage)?;
             self.session = None;
             self.draft = None;
+            self.quick_index = None;
             self.data = data;
             self.store = store;
             self.profile = p;

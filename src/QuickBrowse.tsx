@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Eye, EyeOff, RotateCcw } from 'lucide-react'
 import { desktopCall } from './apiClient'
 
@@ -9,16 +9,24 @@ type Frame = {
   previous: Brief | null
   current: Brief | null
   next: Brief | null
-  details: { meaning: string; note: string; phonetic: string; label: string } | null
+  details: { meaning: string | null; note: string | null; phonetic: string; label: string } | null
 }
 
 export function QuickBrowse({ bookId, close }: { bookId: string; close: () => void }) {
   const [frame, setFrame] = useState<Frame>()
   const [error, setError] = useState('')
   const busy = useRef(false)
+  const area = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    if (area.current) area.current.scrollTop = 0
+  }, [frame?.current?.wordId, error])
   const move = useCallback(
     async (action: 'previous' | 'next' | 'peek' | 'restart' | 'resume') => {
       if (busy.current) return
+      if (action === 'resume' && frame?.details && !error) {
+        setFrame({ ...frame, details: null })
+        return
+      }
       busy.current = true
       try {
         const result = await desktopCall<Frame>('quick_browse', { bookId, action })
@@ -30,15 +38,20 @@ export function QuickBrowse({ bookId, close }: { bookId: string; close: () => vo
         busy.current = false
       }
     },
-    [bookId],
+    [bookId, frame, error],
   )
   useEffect(() => {
-    void move('resume')
-  }, [move])
+    if (!frame && !error) void move('resume')
+  }, [move, frame, error])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing || e.repeat) return
+      if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing || e.defaultPrevented) return
+      if (e.repeat && e.code === 'Space') {
+        e.preventDefault()
+        return
+      }
       if (e.key === 'Escape') close()
+      else if (!frame?.current || error) return
       else if (e.key === 'ArrowLeft' && frame?.previous) void move('previous')
       else if (e.key === 'ArrowRight' && frame?.next) void move('next')
       else if (e.code === 'Space') void move(frame?.details ? 'resume' : 'peek')
@@ -47,10 +60,10 @@ export function QuickBrowse({ bookId, close }: { bookId: string; close: () => vo
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [close, frame, move])
+  }, [close, frame, error, move])
   return (
     <>
-      <section className="speed" aria-label="极速过词">
+      <section className="speed" aria-label="快速刷词" ref={area}>
         {error ? (
           <div role="alert">
             {error}
@@ -59,7 +72,7 @@ export function QuickBrowse({ bookId, close }: { bookId: string; close: () => vo
         ) : !frame ? (
           <p>正在读取断点…</p>
         ) : !frame.current ? (
-          <p>本书没有可速刷的单词。</p>
+          <p>本书的单词已全部斩掉，复活单词后即可刷词。</p>
         ) : (
           <>
             <div className="speed-progress">
@@ -67,7 +80,7 @@ export function QuickBrowse({ bookId, close }: { bookId: string; close: () => vo
                 {(frame.index ?? 0) + 1}
               </b>{' '}
               / {frame.total}
-              <progress max={frame.total} value={(frame.index ?? 0) + 1} />
+              <progress aria-label="刷词进度" max={frame.total} value={(frame.index ?? 0) + 1} />
             </div>
             <div className="speed-strip">
               <button
@@ -100,20 +113,22 @@ export function QuickBrowse({ bookId, close }: { bookId: string; close: () => vo
                 ) : (
                   <>
                     <Eye />
-                    偷看释义
+                    查看释义
                   </>
                 )}
               </span>
               <kbd>空格</kbd>
             </button>
-            <div className="speed-answer">
+            <div className="speed-answer" aria-live="polite">
               {frame.details && (
                 <>
-                  <small>
-                    {frame.details.label} {frame.details.phonetic}
-                  </small>
+                  {frame.details.phonetic && (
+                    <small>
+                      {frame.details.label} {frame.details.phonetic}
+                    </small>
+                  )}
                   <p>{frame.details.meaning || '暂无释义'}</p>
-                  <small>{frame.details.note}</small>
+                  {frame.details.note && <small>{frame.details.note}</small>}
                 </>
               )}
             </div>
@@ -122,7 +137,11 @@ export function QuickBrowse({ bookId, close }: { bookId: string; close: () => vo
       </section>
       <footer>
         <span>← → 切换单词 · 自动保存位置，不计入打卡</span>
-        <button className="right" disabled={!frame?.index} onClick={() => move('restart')}>
+        <button
+          className="right"
+          disabled={!!error || !frame?.index}
+          onClick={() => move('restart')}
+        >
           <RotateCcw />
           从头开始
         </button>

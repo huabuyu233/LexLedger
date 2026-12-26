@@ -122,6 +122,8 @@ pub struct WriteBatch {
     pub books: Vec<Book>,
     pub delete_books: Vec<String>,
     pub reset_progress: Vec<String>,
+    /// Explicit per-word study resets received from sync, keyed by (book, word).
+    pub reset_reviews: std::collections::HashSet<(String, String)>,
     pub personal: Vec<(String, Personal)>,
     pub progress: Vec<(String, String, Progress)>,
 }

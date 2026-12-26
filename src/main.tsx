@@ -2,6 +2,7 @@ import { flushSync } from 'react-dom'
 import { useStudyWindow, rowHeight } from './studyWindow'
 import { DataDirectorySettings } from './DataDirectorySettings'
 import { ProfileSyncSettings } from './ProfileSyncSettings'
+import { DeviceSync, backupsDue, checkInBackground, hasDeviceConnection, type SyncRequest } from './DeviceSync'
 import { QuickBrowse } from './QuickBrowse'
 import { createRoot } from 'react-dom/client'
 import {
@@ -42,6 +43,7 @@ import {
   ClipboardList,
   Download,
   Trash2,
+  Zap,
 } from 'lucide-react'
 import {
   db,
@@ -763,6 +765,9 @@ function Head() {
   )
 }
 function App() {
+  const [sync, setSync] = useState<SyncRequest | null>(() =>
+    desktop && hasDeviceConnection() ? { startup: true } : null,
+  )
   const [dataBusy, setDataBusy] = useState(false)
   const [quick, setQuick] = useState(false)
   const [nativePage, setNativePage] = useState<{
@@ -784,6 +789,28 @@ function App() {
     [jump, setJump] = useState<{ unit: string } | null>(null),
     [studyMode, setStudyMode] = useState<'main' | 'shuffled'>('main')
   const studying = !!db.session
+  const [review, setReview] = useState<SyncRequest['review']>()
+  useEffect(() => {
+    if (!desktop || sync || dialog || studying || quick || dataBusy || !review) return
+    setSync({review})
+    setReview(undefined)
+  }, [sync, dialog, studying, quick, dataBusy, review])
+  const syncState=useRef({sync,dialog,quick,dataBusy})
+  syncState.current={sync,dialog,quick,dataBusy}
+  useEffect(()=>{
+    if(!desktop)return
+    let pending=0
+    const run=()=>{
+      const s=syncState.current
+      if(!s.sync&&!s.dataBusy)void checkInBackground(setReview,!!s.dialog||s.quick||!!document.activeElement?.matches('input,textarea,[contenteditable]'))
+    }
+    const changed=()=>{clearTimeout(pending);pending=window.setTimeout(run,850)}
+    window.addEventListener('lexledger-change',changed)
+    const timer=window.setInterval(run,30000)
+    const backupTimer=window.setInterval(()=>void backupsDue(),60000)
+    void backupsDue()
+    return ()=>{clearTimeout(pending);clearInterval(timer);clearInterval(backupTimer);window.removeEventListener('lexledger-change',changed)}
+  },[])
   const fold = quick || (studying ? studyFold : browseFold)
   const [reduced, setReduced] = useState(
     () => matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -853,7 +880,7 @@ function App() {
     [book, filter, current, search, db.version, studying],
   )
   useEffect(() => {
-    if (!native || !book || studying || quick) return
+    if (!native || !book || studying || quick || sync) return
     const controller = new AbortController()
     setReadError('')
     setLoading(true)
@@ -894,7 +921,7 @@ function App() {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [book, studying, quick, current, filter, search, page, db.version, requestKey])
+  }, [book, studying, quick, sync, current, filter, search, page, db.version, requestKey])
   const pageData = nativePage?.book === book ? nativePage : undefined
   const total = desktop ? (pageData?.total ?? 0) : list.length
   const pages = Math.max(1, Math.ceil(total / 80)),
@@ -917,6 +944,13 @@ function App() {
   async function openSettings() {
     await db.flush()
     if (!db.error) D('settings')
+  }
+  async function openQuickBrowse() {
+    await db.flush()
+    if (!db.error && db.book === book && !db.session) {
+      setReadError('')
+      setQuick(true)
+    }
   }
   async function resetBook() {
     if (!native || !book) return
@@ -969,6 +1003,7 @@ function App() {
         (studying ? ' studying' : '')
       }
     >
+      {sync && <DeviceSync request={sync} close={() => setSync(null)} />}
       <nav inert={fold}>
         <div className="brand">
           <BookMarked />
@@ -1082,7 +1117,7 @@ function App() {
               </span>
               <div className="right">
                 {quick
-                  ? '极速过词'
+                  ? '快速刷词'
                   : native?.session?.mode === 'shuffled'
                     ? '乱序背诵'
                     : db.session ? (
@@ -1108,7 +1143,7 @@ function App() {
               {quick ? (
                 <button className="primary" onClick={() => setQuick(false)}>
                   <LogOut />
-                  退出速刷 <kbd>Esc</kbd>
+                  退出刷词 <kbd>Esc</kbd>
                 </button>
               ) : db.session ? (
                 <button
@@ -1120,6 +1155,12 @@ function App() {
                 </button>
               ) : (
                 <>
+                  {desktop && (
+                    <button className="quick-entry" type="button" onClick={openQuickBrowse}>
+                      <Zap />
+                      快速刷词
+                    </button>
+                  )}
                   <div
                     className="study-mode"
                     data-mode={studyMode}
@@ -1187,7 +1228,7 @@ function App() {
             <Importer done={() => reset()} />
           </div>
         ) : quick ? (
-          <QuickBrowse bookId={book.id} close={() => setQuick(false)} />
+          <QuickBrowse key={book.id} bookId={book.id} close={() => setQuick(false)} />
         ) : db.session ? (
           <Study
             show={show}
@@ -1270,7 +1311,10 @@ function App() {
             if (!dataBusy) D(null)
           }}
         >
-          {desktop && !studying && <ProfileSyncSettings onBusy={setDataBusy} />}
+          {desktop && !studying && <ProfileSyncSettings onBusy={setDataBusy} onSync={(request) => {
+            D(null)
+            setSync(request)
+          }} />}
           <fieldset className="settings-options" disabled={dataBusy}>
             {desktop && !studying && <DataDirectorySettings onBusy={setDataBusy} />}
             <KeySettings />
@@ -1352,7 +1396,7 @@ function App() {
       {dialog === 'reset' && book && (
         <Modal title="重学整个词书" close={() => D(null)}>
           <p>
-            将清除《{book.name}》的全部学习进度、复习排期、打卡记录和星标，并重置极速过词位置。助记、个人释义和已斩状态保留。此操作无法撤销。
+            将清除《{book.name}》的全部学习进度、复习排期、打卡记录和星标，并重置快速刷词位置。助记、个人释义和已斩状态保留。此操作无法撤销。
           </p>
           <div className="actions">
             <button onClick={() => D(null)}>取消</button>

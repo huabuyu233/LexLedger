@@ -87,7 +87,9 @@ fun PhoneApp(
     onPickFile: () -> Unit,
 ) {
     var studyMode by rememberSaveable { mutableStateOf("main") }
-    if (state.study != null) {
+    if (state.quick != null) {
+        QuickBrowseScreen(state.activeBook?.name.orEmpty(), state.quick, viewModel, tablet = false)
+    } else if (state.study != null) {
         PhoneStudyScreen(state, viewModel, onMenu, onPickFile)
     } else {
         PhoneLibraryScreen(
@@ -188,13 +190,16 @@ private fun PhoneLibraryScreen(
                     fontSize = 13.sp,
                 )
                 Spacer(Modifier.height(10.dp))
-                StudyModeSwitch(
-                    mode = studyMode,
-                    mainDue = state.plan.due + state.plan.practice,
-                    shuffledDue = state.plan.shuffledDue + state.plan.shuffledPractice,
-                    onModeChange = onStudyModeChange,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StudyModeSwitch(
+                        mode = studyMode,
+                        mainDue = state.plan.due + state.plan.practice,
+                        shuffledDue = state.plan.shuffledDue + state.plan.shuffledPractice,
+                        onModeChange = onStudyModeChange,
+                        modifier = Modifier.weight(1f),
+                    )
+                    QuickEntryButton(state, viewModel)
+                }
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),

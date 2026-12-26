@@ -76,6 +76,34 @@ data class PageResult(
     val total: Int,
 )
 
+enum class QuickAction(val wireName: String) {
+    RESUME("resume"), PREVIOUS("previous"), NEXT("next"), PEEK("peek"), RESTART("restart")
+}
+
+data class QuickFrame(
+    val word: String?,
+    val position: Int,
+    val total: Int,
+    val previous: String?,
+    val next: String?,
+    val details: WordItem?,
+)
+
+data class QuickBrowseState(
+    val frame: QuickFrame? = null,
+    val busy: Boolean = false,
+    val error: String? = null,
+)
+
+internal fun parseQuickFrame(result: JSONObject) = QuickFrame(
+    word = result.optJSONObject("current")?.getString("word"),
+    position = result.optInt("index", -1) + 1,
+    total = result.getInt("total"),
+    previous = result.optJSONObject("previous")?.getString("word"),
+    next = result.optJSONObject("next")?.getString("word"),
+    details = result.optJSONObject("details")?.let { parseWord(it) },
+)
+
 data class PlanStats(
     val due: Int = 0,
     val fresh: Int = 0,

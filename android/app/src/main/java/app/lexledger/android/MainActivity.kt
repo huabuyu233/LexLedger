@@ -116,6 +116,13 @@ private fun LexLedgerRoot(vm: LedgerViewModel = viewModel()) {
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(vm) {
+        while (true) {
+            vm.backupDue()
+            delay(30_000)
+            if (!showSettings && drawerState.isClosed) vm.checkInBackground()
+        }
+    }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -238,7 +245,7 @@ private fun LexLedgerRoot(vm: LedgerViewModel = viewModel()) {
                                 },
                                 onOpenSettings = {
                                     scope.launch { drawerState.close() }
-                                    showSettings = true
+                                    if (!vm.checking) showSettings = true
                                 },
                                 onResetBook = { bookId ->
                                     scope.launch { drawerState.close() }
@@ -298,9 +305,15 @@ private fun LexLedgerRoot(vm: LedgerViewModel = viewModel()) {
         }
     }
 
+    state.sync?.let { SyncDialog(it, vm) }
     if (showSettings) {
         SettingsDialog(
             call = { method, params -> vm.call(method, params) },
+            connection = vm.connection,
+            onSync = { target, remember, name ->
+                showSettings = false
+                vm.sync(target, remember, name = name)
+            },
             onReload = { vm.reloadAfterSettings() },
             close = { showSettings = false },
         )

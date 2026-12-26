@@ -39,9 +39,6 @@ impl Backend {
     }
 
     pub fn call_json(&self, request: String) -> String {
-        match self.core.lock() {
-            Ok(mut core) => core.call_json(&request),
-            Err(_) => r#"{"apiVersion":1,"ok":false,"error":{"code":"backend_unavailable","message":"后端状态异常，请重新打开应用"}}"#.to_owned(),
-        }
+        Core::shared_json(&self.core, &request)
     }
 }

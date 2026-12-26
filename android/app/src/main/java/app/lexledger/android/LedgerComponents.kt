@@ -995,7 +995,7 @@ fun LedgerDrawer(
             DrawerAction("导入词书", onPickFile)
             DrawerAction("设置与同步", onOpenSettings)
             Text(
-                "单词簿 LexLedger · 0.1.3",
+                "单词簿 LexLedger · 0.1.4",
                 color = LedgerMuted.copy(alpha = 0.8f),
                 fontSize = 11.sp,
                 modifier = Modifier.padding(start = 8.dp, top = 4.dp),
@@ -1005,7 +1005,7 @@ fun LedgerDrawer(
     if (confirmReset && activeBook != null) {
         ConfirmDialog(
             title = "重学整个词书？",
-            message = "将清除《${activeBook.name}》的全部学习进度、复习排期、打卡记录和星标，并重置极速过词位置。助记、个人释义和已斩状态保留。此操作无法撤销。",
+            message = "将清除《${activeBook.name}》的全部学习进度、复习排期、打卡记录和星标，并重置快速刷词位置。助记、个人释义和已斩状态保留。此操作无法撤销。",
             confirmLabel = "确认重学",
             enabled = !busy,
             onConfirm = {

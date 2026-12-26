@@ -17,6 +17,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -180,7 +182,13 @@ private fun SettingsChoice(label: String, selected: Boolean, enabled: Boolean, o
 }
 
 @Composable
-fun SettingsDialog(call: suspend (String, JSONObject) -> JSONObject, onReload: () -> Unit, close: () -> Unit) {
+fun SettingsDialog(
+    call: suspend (String, JSONObject) -> JSONObject,
+    connection: DeviceConnection,
+    onSync: (JSONObject?, Boolean, String) -> Unit,
+    onReload: () -> Unit,
+    close: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -198,6 +206,12 @@ fun SettingsDialog(call: suspend (String, JSONObject) -> JSONObject, onReload: (
     var showProfiles by remember { mutableStateOf(false) }
     var showCreate by remember { mutableStateOf(false) }
     var showSync by remember { mutableStateOf(false) }
+    var current by remember { mutableStateOf(connection.active) }
+    var directories by remember { mutableStateOf(connection.entries) }
+    var editing by remember { mutableStateOf<String?>(null) }
+    var removeId by remember { mutableStateOf<String?>(null) }
+    var panel by remember { mutableStateOf("") }
+    var syncName by remember { mutableStateOf("") }
     var profileName by remember { mutableStateOf("") }
     var pairId by remember { mutableStateOf("") }
     var useSftp by remember { mutableStateOf(false) }
@@ -207,7 +221,6 @@ fun SettingsDialog(call: suspend (String, JSONObject) -> JSONObject, onReload: (
     var allowHttp by remember { mutableStateOf(false) }
     var host by remember { mutableStateOf("") }
     var port by remember { mutableStateOf("22") }
-    var directory by remember { mutableStateOf("") }
     var sshUser by remember { mutableStateOf("") }
     var fingerprint by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -268,7 +281,7 @@ fun SettingsDialog(call: suspend (String, JSONObject) -> JSONObject, onReload: (
                 privateKey = ""
                 try {
                     privateKey = withContext(Dispatchers.IO) { settingsReadKey(context, uri) }
-                    notice = "私钥已载入，仅保留在本次设置中。"
+                    notice = "私钥已载入。勾选启动同步后会在本机加密保存。"
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -340,7 +353,7 @@ fun SettingsDialog(call: suspend (String, JSONObject) -> JSONObject, onReload: (
             val serverPort = port.toIntOrNull()
             if (server.isEmpty() || server.any { it.isWhitespace() || it in "/@?#" } ||
                 server.contains("://") || serverPort == null || serverPort !in 1..65535 ||
-                directory.isBlank() || sshUser.isBlank() || !SettingsFingerprint.matches(fingerprint.trim())
+                sshUser.isBlank() || !SettingsFingerprint.matches(fingerprint.trim())
             ) {
                 error = "请检查主机、端口、目录、账号和 SHA256 指纹。"
                 return
@@ -350,20 +363,20 @@ fun SettingsDialog(call: suspend (String, JSONObject) -> JSONObject, onReload: (
                 return
             }
             target.put("type", "sftp").put("host", server).put("port", serverPort)
-                .put("directory", directory.trim()).put("username", sshUser.trim())
+                .put("directory", "/").put("username", sshUser.trim())
                 .put("hostKeySha256", fingerprint.trim())
             if (useKey) {
                 target.put("privateKey", privateKey)
                 if (passphrase.isNotEmpty()) target.put("passphrase", passphrase)
             } else target.put("password", password)
         }
-        operation {
-            try {
-                call("sync_now", JSONObject().put("profileId", active).put("target", target))
-            } finally {
-                clearSecrets()
-            }
-            finish()
+        if(syncName.isBlank()||directories.any{it.key!=editing&&it.value.substringAfter(" · ").equals(syncName.trim(),true)}){
+            error="请填写不重复的服务器名称。";return
+        }
+        operation{
+            withContext(Dispatchers.IO){connection.save(target,syncName,editing?.takeIf{it.isNotBlank()})}
+            clearSecrets();editing=null;directories=connection.entries;panel=""
+            notice="已保存服务器。请在实时同步或定时备份中选择。"
         }
     }
 
@@ -464,16 +477,34 @@ fun SettingsDialog(call: suspend (String, JSONObject) -> JSONObject, onReload: (
                                     Button(onClick = { createProfile() }, enabled = !busy && profileName.isNotBlank()) { Text("创建档案") }
                                 }
                             }
-                            SettingsSection("手动同步", "通过 WebDAV 或 SFTP 连接", showSync, !busy, {
-                                showSync = !showSync
-                                if (!showSync) clearSecrets()
-                            }) {
+                            SettingsSection("文件服务器", "已添加 ${directories.size} 台", showSync, !busy, {
+                                showSync=!showSync
+                                if(!showSync){clearSecrets();editing=null}
+                            }){
+                                if(editing==null){
+                                    directories.forEach{(id,label)->
+                                        val used=id==current||id in connection.backups
+                                        Text(label)
+                                        if(used) Text("使用中，取消同步或备份后可修改",color=SettingsMuted)
+                                        else Row{
+                                            TextButton(enabled=!busy,onClick={
+                                                editing=id;syncName=label.substringAfter(" · ");useSftp=label.startsWith("SFTP")
+                                                clearSecrets()
+                                            }){Text("重新配置")}
+                                            TextButton(enabled=!busy,onClick={removeId=id}){Text("移除")}
+                                        }
+                                    }
+                                    Button(enabled=!busy,onClick={
+                                        editing="";syncName="";davUrl="";host="";davUser="";sshUser="";useSftp=false;allowHttp=false;clearSecrets()
+                                    }){ Text("添加文件服务器") }
+                                }else{
+                                SettingsField("服务器名称（必填）",syncName,{syncName=it.take(32)},!busy,"例如 家里的 NAS")
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     SettingsChoice("WebDAV", !useSftp, !busy, { useSftp = false; allowHttp = false; clearSecrets() }, Modifier.weight(1f))
                                     SettingsChoice("SFTP", useSftp, !busy, { useSftp = true; allowHttp = false; clearSecrets() }, Modifier.weight(1f))
                                 }
                                 if (!useSftp) {
-                                    SettingsField("WebDAV 专用目录", davUrl, { davUrl = it; allowHttp = false }, !busy, "https://dav.example.org/lexledger/")
+                                    SettingsField("WebDAV 服务根地址", davUrl, { davUrl = it; allowHttp = false }, !busy, "https://dav.example.org/lexledger/")
                                     Text("省略协议时默认使用 HTTPS。请勿在地址中填写密钥。", color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
                                     if (davUrl.trim().startsWith("http://", ignoreCase = true)) {
                                         Row(
@@ -490,7 +521,6 @@ fun SettingsDialog(call: suspend (String, JSONObject) -> JSONObject, onReload: (
                                 } else {
                                     SettingsField("主机", host, { host = it }, !busy, "sftp.example.org")
                                     SettingsField("端口", port, { port = it }, !busy, number = true)
-                                    SettingsField("专用目录", directory, { directory = it }, !busy, "/data/lexledger")
                                     SettingsField("账号", sshUser, { sshUser = it }, !busy)
                                     SettingsField("服务器 SHA256 指纹", fingerprint, { fingerprint = it }, !busy, "SHA256:…")
                                     Text("请通过可信渠道核对服务器主机密钥指纹。", color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
@@ -506,12 +536,180 @@ fun SettingsDialog(call: suspend (String, JSONObject) -> JSONObject, onReload: (
                                         SettingsField("SFTP 密码", password, { password = it }, !busy, secret = true)
                                     }
                                 }
-                                Text("凭据仅用于本次连接。服务器可读取同步数据，请使用单独授权的目录。", color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
-                                Button(onClick = { sync() }, enabled = !busy && active.isNotEmpty()) { Text("立即同步") }
+                                Text("凭据只在本机加密保存，所有词书共用。服务器可读取同步与备份内容。",color=SettingsMuted)
+                                Row{
+                                    TextButton(onClick={editing=null;clearSecrets()},enabled=!busy){Text("取消")}
+                                    Button(onClick={sync()},enabled=!busy){Text("保存服务器")}
+                                }
+                                }
+                            }
+                            for(backup in listOf(false,true))key(backup){
+                                val title=if(backup)"定时备份" else "实时同步"
+                                val available=directories.isNotEmpty()
+                                val subtitle=when{
+                                    !available->"请先添加文件服务器"
+                                    backup->"已选择 ${connection.backups.size} 台"
+                                    else->directories[current]?:"未开启"
+                                }
+                                SettingsSection(title,subtitle,panel==title,available&&!busy,{
+                                    panel=if(panel==title)"" else title
+                                }){
+                                    var id by remember {mutableStateOf(current)}
+                                    var paths by remember {mutableStateOf(directories.keys.associateWith{connection.path(it,backup)})}
+                                    var hours by remember {mutableIntStateOf(connection.hours)}
+                                    var keep by remember {mutableIntStateOf(connection.keep)}
+                                    var picker by remember {mutableStateOf("")}
+                                    if(!backup){
+                                        Text("请尽量一次只在一台设备上学习，换设备前先同步。",color=SettingsMuted)
+                                        Row(Modifier.fillMaxWidth().clickable{id=""},verticalAlignment=Alignment.CenterVertically){
+                                            RadioButton(id.isEmpty(),{id=""});Text("关闭实时同步")
+                                        }
+                                    }else Text("可多选。应用运行时定时备份，错过的任务在下次打开时补做。",color=SettingsMuted)
+                                    directories.forEach{(k,label)->
+                                        val selected=if(backup)paths[k]!=null else id==k
+                                        val toggle:()->Unit={if(backup)paths=paths+(k to if(selected)null else "") else id=k}
+                                        Row(Modifier.fillMaxWidth().clickable(onClick=toggle),verticalAlignment=Alignment.CenterVertically){
+                                            if(backup)Checkbox(selected,{toggle()}) else RadioButton(selected,toggle)
+                                            Text(label)
+                                        }
+                                        if(selected){
+                                            val hint=when{paths[k]==null->"沿用旧连接目录";backup->"默认 · 单词簿/备份/";else->"默认 · 单词簿/同步/"}
+                                            Row(verticalAlignment=Alignment.CenterVertically){
+                                                OutlinedTextField(paths[k].orEmpty(),{paths=paths+(k to it)},Modifier.weight(1f),
+                                                    label={Text(if(backup)"备份目录" else "同步目录")},placeholder={Text(hint)},singleLine=true)
+                                                TextButton(onClick={picker=k}){Text("浏览")}
+                                            }
+                                            if(!paths[k].isNullOrEmpty())TextButton(onClick={paths=paths+(k to "")}){Text("恢复默认")}
+                                            if(backup)connection.status(k)?.let{Text(it,color=SettingsMuted)}
+                                        }
+                                    }
+                                    if(picker.isNotEmpty())RemotePicker(call,connection,picker,paths[picker].orEmpty()){result->
+                                        if(result!=null)paths=paths+(picker to result)
+                                        picker=""
+                                    }
+                                    if(backup&&paths.values.any{it!=null}){
+                                        ScheduleChoice("备份间隔（小时）",hours,listOf(1,6,24,168)){hours=it}
+                                        ScheduleChoice("保留份数",keep,listOf(7,15,30,60,90)){keep=it}
+                                    }
+                                    Text("可直接粘贴路径，留空使用默认目录。",color=SettingsMuted)
+                                    Button(enabled=!busy,onClick={
+                                        operation{
+                                            fun clean(v:String)=v.split('/').filter{it.isNotEmpty()}.joinToString("/")
+                                            for((k,v) in paths){
+                                                if(v==null||(!backup&&k!=id))continue
+                                                val path=v.trim()
+                                                if(path.contains("://")||path.contains('\\')||path.split('/').any{it=="."||it==".."}||
+                                                    (path.isNotEmpty()&&directories[k]?.startsWith("SFTP")==true&&!path.startsWith("/"))){
+                                                    error="请检查路径，SFTP 需要绝对路径。";return@operation
+                                                }
+                                                val other=connection.path(k,!backup)
+                                                if(other!=null&&(!backup||k==current)&&clean(path.ifEmpty{if(backup)"单词簿/备份" else "单词簿/同步"})==
+                                                    clean(other.ifEmpty{if(backup)"单词簿/同步" else "单词簿/备份"})){
+                                                    error="同步和备份请使用不同目录。";return@operation
+                                                }
+                                            }
+                                            if(backup){
+                                                connection.schedule(paths.mapNotNull{(k,v)->v?.let{k to it.trim()}}.toMap(),hours,keep)
+                                                connection.backup(call)
+                                            }else{
+                                                connection.configure(id,paths[id]?.trim());current=id
+                                                if(id.isNotEmpty())onSync(null,false,"")
+                                            }
+                                            panel="";notice="已保存$title"
+                                        }
+                                    }){Text("保存设置")}
+                                    if(!backup&&current.isNotEmpty())TextButton(onClick={onSync(null,false,"")},enabled=!busy){Text("立即检查")}
+                                    if(backup&&connection.backups.isNotEmpty())TextButton(onClick={operation{connection.backup(call,true);notice="已完成备份检查"}},enabled=!busy){Text("立即备份")}
+                                }
+                            }
+                            removeId?.let{id->
+                                AlertDialog(onDismissRequest={removeId=null},title={Text("从本机移除服务器？")},text={Text(directories[id].orEmpty())},
+                                    confirmButton={TextButton(onClick={operation{connection.remove(id);directories=connection.entries;removeId=null;panel=""}}){Text("移除")}},
+                                    dismissButton={TextButton(onClick={removeId=null}){Text("取消")}})
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+@Composable
+private fun RemotePicker(
+    call:suspend (String,JSONObject)->JSONObject, connection:DeviceConnection, id:String, initial:String,
+    done:(String?)->Unit
+){
+    var path by remember { mutableStateOf(initial) }
+    var folders by remember { mutableStateOf(emptyList<String>()) }
+    var busy by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    val scope=rememberCoroutineScope()
+    fun load(next:String, create:String?=null){
+        if(busy)return
+        busy=true
+        failure=""
+        scope.launch{
+            try{
+                val credentials=withContext(Dispatchers.IO){connection.read(id)}
+                suspend fun request(p:String,n:String?=null)=call("remote_directory",JSONObject()
+                    .put("target",credentials).put("path",p).put("create",n))
+                val result=request(next,create)
+                val listing=if(create==null)result else request(result.getString("path"))
+                path=listing.getString("path")
+                val items=listing.getJSONArray("folders")
+                folders=List(items.length()){items.getString(it)}
+                name=""
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){failure=userFacingError(e)}
+            finally{busy=false}
+        }
+    }
+    LaunchedEffect(Unit){load(initial)}
+    androidx.compose.ui.window.Dialog(onDismissRequest={done(null)},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
+        Surface(Modifier.fillMaxSize()){
+            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    TextButton(onClick={done(null)}){Text("返回")}
+                    Text("选择目录",style=MaterialTheme.typography.titleLarge)
+                }
+                Text(connection.entries[id].orEmpty())
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    TextButton(onClick={load("/")},enabled=!busy){Text("根目录")}
+                    TextButton(onClick={load(path.substringBeforeLast('/').ifEmpty{"/"})},enabled=!busy&&path!="/"){Text("上一级")}
+                }
+                Text(path, maxLines=3)
+                if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+                if(failure.isNotEmpty())Text(failure,color=MaterialTheme.colorScheme.error)
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f).fillMaxWidth()){
+                    items(folders.size){i->
+                        Row(Modifier.fillMaxWidth().clickable(enabled=!busy){load(path.trimEnd('/')+"/"+folders[i])}.padding(vertical=15.dp)){
+                            Text(folders[i],Modifier.weight(1f))
+                            Text("›")
+                        }
+                        HorizontalDivider()
+                    }
+                    if(folders.isEmpty()&&!busy&&failure.isEmpty())item{Text("此文件夹为空")}
+                }
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    OutlinedTextField(name,{name=it},Modifier.weight(1f),label={Text("文件夹名称")},singleLine=true)
+                    TextButton(enabled=!busy&&name.isNotBlank(),onClick={load(path,name)}){Text("新建并进入")}
+                }
+                Button(onClick={done(path)},enabled=!busy&&path.isNotEmpty()&&failure.isEmpty(),modifier=Modifier.fillMaxWidth()){Text("使用此目录")}
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScheduleChoice(title:String, selected:Int, options:List<Int>, change:(Int)->Unit){
+    var expanded by remember {mutableStateOf(false)}
+    Row(verticalAlignment=Alignment.CenterVertically){
+        Text(title,Modifier.weight(1f))
+        Box{
+            TextButton(onClick={expanded=true}){Text("$selected  ▾")}
+            DropdownMenu(expanded,{expanded=false}){
+                options.forEach{ n->DropdownMenuItem(text={Text(n.toString())},onClick={change(n);expanded=false})}
             }
         }
     }

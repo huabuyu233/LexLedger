@@ -1,7 +1,9 @@
 import { chromium } from 'playwright-core'
+import { mkdirSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
 
+mkdirSync('.local/tmp', { recursive: true })
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
 const page = await browser.newPage({ viewport: { width: 1200, height: 820 }, reducedMotion: 'reduce' })
 page.setDefaultTimeout(4500)
@@ -75,7 +77,7 @@ try {
   assert.equal(chapter.scroll - preChapter.scroll, 112)
   assert.equal(chapter.word, 'word10')
   assert.match(await page.locator('.chapter-label').first().textContent(), /第 2 章/)
-  await page.screenshot({ path: '.local/chapter.png' })
+  await page.screenshot({ path: '.local/tmp/chapter.png' })
   console.log('PASS 10k rows, anchor, step, chapter', before, after, chapter)
   await key('e')
   await settle()

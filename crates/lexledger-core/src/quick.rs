@@ -1,5 +1,14 @@
 use super::*;
 
+// Only the last book is cached. Any other persisted change (including a cut,
+// reset or incoming sync) advances the revision and forces a fresh lookup.
+pub(super) struct QuickIndex {
+    book_id: String,
+    revision: i64,
+    available: Vec<usize>,
+    position: Option<usize>,
+}
+
 impl Core {
     /// Browse uncut words in book order without changing study progress.
     pub(super) fn quick_browse(&mut self, book_id: &str, action: &str) -> Result<Value> {
@@ -7,19 +16,39 @@ impl Core {
             return Err(error("invalid_request", "速刷操作无效"));
         }
 
+        if !self
+            .quick_index
+            .as_ref()
+            .is_some_and(|index| index.book_id == book_id && index.revision == self.data.revision)
+        {
+            let book = self.book(book_id)?;
+            let available = book
+                .words
+                .iter()
+                .enumerate()
+                .filter_map(|(i, word)| {
+                    let cut = self.data.personal.get(&word.key).is_some_and(|p| p.cut);
+                    (!cut).then_some(i)
+                })
+                .collect();
+            self.quick_index = Some(QuickIndex {
+                book_id: book_id.to_owned(),
+                revision: self.data.revision,
+                available,
+                position: None,
+            });
+        }
         let book = self.book(book_id)?;
-        let available: Vec<usize> = book
-            .words
-            .iter()
-            .enumerate()
-            .filter_map(|(i, word)| {
-                let cut = self.data.personal.get(&word.key).is_some_and(|p| p.cut);
-                (!cut).then_some(i)
-            })
-            .collect();
+        let index = self.quick_index.as_ref().unwrap();
+        let available = &index.available;
         let saved = self.data.prefs.quick_positions.get(book_id);
-        let saved_index = saved.and_then(|id| book.words.iter().position(|w| &w.id == id));
-        let saved_position = saved_index.and_then(|i| available.iter().position(|&v| v == i));
+        let saved_index = index
+            .position
+            .map(|p| available[p])
+            .or_else(|| saved.and_then(|id| book.words.iter().position(|w| &w.id == id)));
+        let saved_position = index
+            .position
+            .or_else(|| saved_index.and_then(|i| available.binary_search(&i).ok()));
 
         // If the saved word was cut elsewhere, resume at the next available
         // word, falling back to the previous one at the end of the book.
@@ -83,6 +112,10 @@ impl Core {
             )?;
         }
 
+        // Only advance the cached cursor after the SQLite write succeeds.
+        let index = self.quick_index.as_mut().unwrap();
+        index.revision = self.data.revision;
+        index.position = position;
         Ok(json!({
             "bookId":book_id, "current":current, "previous":previous, "next":next,
             "details":details, "index":position, "total":total,

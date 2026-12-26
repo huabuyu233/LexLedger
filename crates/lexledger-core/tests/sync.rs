@@ -69,6 +69,43 @@ fn loopback_webdav_and_sftp() {
     let dav = json!({"type":"webdav","url":format!("http://127.0.0.1:{}/",info["web"]),"allowHttp":true,"username":"test","password":info["password"]});
     let ssh = json!({"type":"sftp","host":"127.0.0.1","port":info["ssh"],"username":"test","hostKeySha256":info["pin"],"directory":"/","password":info["password"]});
     for (sub, target) in [("dav", dav), ("ssh", ssh)] {
+        let isolated = tempfile::tempdir().unwrap();
+        let names = file_services(isolated.path(), &target, &target, "/", "/");
+        for (i, file) in names.as_array().unwrap().iter().enumerate() {
+            let path = root.join(sub).join("备份").join(file.as_str().unwrap());
+            if i == 0 {
+                assert!(!path.exists())
+            } else {
+                verify_backup(isolated.path(), &fs::read(path).unwrap(), i)
+            }
+        }
+        let mut app = Core::open(
+            &isolated.path().join("default.db"),
+            &isolated.path().join("base.db"),
+        )
+        .unwrap();
+        ok(
+            &mut app,
+            "sync_check",
+            json!({"target":target,"directory":""}),
+        );
+        ok(
+            &mut app,
+            "cloud_backup",
+            json!({"target":target,"intervalHours":6,"keep":7}),
+        );
+        for dir in ["同步", "备份"] {
+            assert!(root.join(sub).join("单词簿").join(dir).is_dir())
+        }
+        let shared = root.join(sub).join("shared");
+        fs::create_dir(&shared).unwrap();
+        let mut connection = target.clone();
+        if sub == "dav" {
+            connection["url"] = json!(format!("{}shared/", target["url"].as_str().unwrap()));
+        } else {
+            connection["directory"] = json!("/shared");
+        }
+        review_device_sync(root, &shared, sub, connection);
         let mut a = Core::open(&root.join(format!("{sub}-a.db")), &root.join("base.db")).unwrap();
         let mut b = Core::open(&root.join(format!("{sub}-b.db")), &root.join("base.db")).unwrap();
         let id = ok(&mut a, "list_profiles", json!({}))["active"].clone();
@@ -167,7 +204,7 @@ fn loopback_webdav_and_sftp() {
         );
         for entry in fs::read_dir(root.join(sub)).unwrap() {
             let path = entry.unwrap().path();
-            if path.extension().unwrap() == "gz" {
+            if path.extension().is_some_and(|ext| ext == "gz") {
                 let mut raw = String::new();
                 flate2::read::GzDecoder::new(fs::File::open(path).unwrap())
                     .read_to_string(&mut raw)
@@ -182,6 +219,37 @@ fn loopback_webdav_and_sftp() {
                     assert!(!raw.contains(excluded));
                 }
             }
+        }
+        // B only knows the original apple review. Resetting that snapshot
+        // must not erase A's unsynced work on a different word.
+        let session = ok(
+            &mut a,
+            "start_session",
+            json!({"bookId":book,"nowMs":1700000001000_i64,"timezoneOffsetMinutes":0}),
+        );
+        ok(
+            &mut a,
+            "answer",
+            json!({"sessionId":session["id"],"taskId":session["currentTaskId"],"ok":true,"atMs":1700000001000_i64}),
+        );
+        ok(&mut a, "end_session", json!({"sessionId":session["id"]}));
+        ok(&mut b, "reset_book", query.clone());
+        ok(&mut b, "sync_now", sync.clone());
+        ok(&mut a, "sync_now", sync.clone());
+        ok(&mut b, "sync_now", sync.clone());
+        for core in [&mut a, &mut b] {
+            let rows = ok(core, "query_words", query.clone())["rows"].clone();
+            assert_eq!(rows[0]["history"], json!([]));
+            assert_eq!(rows[0]["star"], false);
+            assert_eq!(rows[1]["history"][0]["ok"], true);
+            assert_eq!(
+                ok(
+                    core,
+                    "quick_browse",
+                    json!({"bookId":book,"action":"resume"})
+                )["index"],
+                0
+            );
         }
         ok(&mut a, "set_personal", note("local"));
         ok(&mut b, "set_personal", note("remote"));
@@ -206,4 +274,295 @@ fn loopback_webdav_and_sftp() {
         );
         assert_eq!(ok(&mut a, "query_words", query)["rows"][0]["note"], "local");
     }
+}
+
+fn review_device_sync(root: &std::path::Path, folder: &std::path::Path, sub: &str, target: Value) {
+    let open = |name: &str| {
+        Core::open(
+            &root.join(format!("{sub}-{name}.db")),
+            &root.join("base.db"),
+        )
+        .unwrap()
+    };
+    let mut local = open("desktop");
+    let mut other = open("phone");
+    let check = |core: &mut Core| ok(core, "sync_check", json!({"target":target,"startup":true}));
+    let background = |core: &mut Core| {
+        ok(
+            core,
+            "sync_check",
+            json!({"target":target,"background":true}),
+        )
+    };
+    let decide = |core: &mut Core, prompt: &Value, choice: &str| {
+        ok(
+            core,
+            "sync_check",
+            json!({"target":target,"decision":{"token":prompt["token"],"choice":choice}}),
+        )
+    };
+    let book = ok(
+        &mut local,
+        "import_book",
+        json!({"name":"demo","entries":[{"word":"apple"},{"word":"water"}]}),
+    )["bookId"]
+        .clone();
+    let change = |core: &mut Core, value: &str| {
+        ok(
+            core,
+            "set_personal",
+            json!({"wordKey":"apple","field":"note","value":value}),
+        );
+    };
+    let note = |core: &mut Core| {
+        ok(core, "query_words", json!({"bookId":book}))["rows"][0]["note"].clone()
+    };
+    let prompt = check(&mut local);
+    assert_eq!(prompt["status"], "confirm");
+    assert_eq!(prompt["emptyCloud"], true);
+    assert_eq!(fs::read_dir(folder).unwrap().count(), 0);
+    change(&mut local, "first");
+    let updated = decide(&mut local, &prompt, "local");
+    assert_eq!(updated["status"], "confirm", "stale local confirmation");
+    assert_eq!(fs::read_dir(folder).unwrap().count(), 0);
+    assert_eq!(decide(&mut local, &updated, "local")["sent"], 2);
+    assert_eq!(check(&mut other)["received"], 2);
+    assert_eq!(note(&mut other), "first");
+    change(&mut local, "silent");
+    assert_eq!(background(&mut local)["sent"], 1);
+    assert_eq!(background(&mut other)["received"], 1);
+    assert_eq!(note(&mut other), "silent");
+    drop(other);
+    let mut other = open("phone");
+    assert_eq!(check(&mut other)["status"], "equal");
+    change(&mut local, "desktop");
+    let pending = check(&mut local);
+    assert!(pending["cloudModifiedMs"].is_number() && pending["localModifiedMs"].is_number());
+    assert_eq!(note(&mut other), "silent");
+    change(&mut other, "phone");
+    let mobile = check(&mut other);
+    assert_eq!(decide(&mut other, &mobile, "local")["sent"], 1);
+    let conflict = decide(&mut local, &pending, "local");
+    assert_eq!(
+        conflict["status"], "conflict",
+        "remote advanced after dialog"
+    );
+    assert_eq!(conflict["conflicts"], 1);
+    assert_eq!(background(&mut local)["status"], "conflict");
+    assert_eq!(note(&mut local), "desktop");
+    assert_eq!(decide(&mut local, &conflict, "cloud")["sent"], 0);
+    assert_eq!(note(&mut local), "phone");
+    change(&mut other, "mobile");
+    change(&mut local, "winner");
+    let mobile = check(&mut other);
+    decide(&mut other, &mobile, "local");
+    let prompt = check(&mut local);
+    assert_eq!(prompt["status"], "conflict");
+    assert_eq!(decide(&mut local, &prompt, "local")["sent"], 1);
+    assert_eq!(check(&mut other)["received"], 1);
+    assert_eq!(note(&mut other), "winner");
+    assert_eq!(check(&mut local)["status"], "equal");
+
+    // Different devices answering the same word offline create two distinct
+    // event IDs. Explicit cloud selection must replace only this word's log.
+    for (core, answer) in [(&mut local, false), (&mut other, true)] {
+        let session = ok(
+            core,
+            "start_session",
+            json!({"bookId":book,"nowMs":1700000000000_i64,"timezoneOffsetMinutes":0}),
+        );
+        ok(
+            core,
+            "answer",
+            json!({"sessionId":session["id"],"taskId":session["currentTaskId"],"ok":answer,"atMs":1700000000000_i64}),
+        );
+        ok(core, "end_session", json!({"sessionId":session["id"]}));
+    }
+    let mobile = check(&mut other);
+    decide(&mut other, &mobile, "local");
+    let prompt = check(&mut local);
+    assert_eq!(prompt["conflicts"], 1);
+    decide(&mut local, &prompt, "cloud");
+    let query = json!({"bookId":book});
+    let history = ok(&mut local, "query_words", query.clone())["rows"][0]["history"].clone();
+    assert_eq!(history[0]["ok"], true);
+    assert_eq!(history.as_array().unwrap().len(), 1);
+    assert_eq!(check(&mut local)["status"], "equal");
+    ok(&mut local, "delete_book", query.clone());
+    assert_eq!(check(&mut local)["sent"], 0);
+    assert_eq!(check(&mut other)["status"], "equal");
+    assert_eq!(
+        ok(&mut other, "query_words", query)["rows"][0]["history"],
+        history
+    );
+}
+// Use two independent clients, including a live upload while answering.
+fn file_services(
+    root: &std::path::Path,
+    a_target: &Value,
+    b_target: &Value,
+    path_a: &str,
+    path_b: &str,
+) -> Value {
+    let mut a = Core::open(&root.join("live-a.db"), &root.join("base.db")).unwrap();
+    let mut b = Core::open(&root.join("live-b.db"), &root.join("base.db")).unwrap();
+    let folder = "英语 & 进度";
+    let dir = |target: &Value, path: &str| json!({"target":target,"path":path});
+    let mut create = dir(a_target, path_a);
+    create["create"] = json!(folder);
+    let a_path = ok(&mut a, "remote_directory", create.clone())["path"].clone();
+    assert_eq!(
+        call(&mut a, "remote_directory", create)["error"]["code"],
+        "folder_exists"
+    );
+    let listed = ok(&mut b, "remote_directory", dir(b_target, path_b));
+    assert!(listed["folders"]
+        .as_array()
+        .unwrap()
+        .contains(&json!(folder)));
+    let b_path = format!("{}/{folder}", path_b.trim_end_matches('/'));
+    let sync_a = json!({"target":a_target,"directory":a_path,"background":true});
+    let sync_b = json!({"target":b_target,"directory":b_path,"background":true});
+    let book = ok(
+        &mut a,
+        "import_book",
+        json!({"name":"sync-test","entries":[{"word":"apple"},{"word":"water"}]}),
+    )["bookId"]
+        .clone();
+    let prompt = ok(&mut a, "sync_check", sync_a.clone());
+    assert_eq!(prompt["status"], "confirm");
+    let mut consent = sync_a.clone();
+    consent["decision"] = json!({"token":prompt["token"],"choice":"local"});
+    assert_eq!(ok(&mut a, "sync_check", consent)["sent"], 1);
+    assert_eq!(ok(&mut b, "sync_check", sync_b.clone())["received"], 1);
+    let sid = ok(
+        &mut a,
+        "start_session",
+        json!({"bookId":book,"nowMs":1700000000000_i64,"timezoneOffsetMinutes":0}),
+    );
+    ok(
+        &mut a,
+        "answer",
+        json!({"sessionId":sid["id"],"taskId":sid["currentTaskId"],"ok":true,"atMs":1700000000000_i64}),
+    );
+    assert_eq!(ok(&mut a, "sync_check", sync_a.clone())["sent"], 1);
+    assert_eq!(ok(&mut b, "sync_check", sync_b.clone())["received"], 1);
+    ok(
+        &mut b,
+        "set_personal",
+        json!({"wordKey":"apple","field":"note","value":"second"}),
+    );
+    assert_eq!(ok(&mut b, "sync_check", sync_b.clone())["sent"], 1);
+    assert_eq!(
+        ok(&mut a, "sync_check", sync_a.clone())["status"],
+        "deferred"
+    );
+    ok(&mut a, "end_session", json!({"sessionId":sid["id"]}));
+    assert_eq!(ok(&mut a, "sync_check", sync_a)["received"], 1);
+    let mut backup = dir(b_target, path_b);
+    backup["create"] = json!("备份");
+    let backup_path = ok(&mut b, "remote_directory", backup)["path"].clone();
+    let mut req = json!({"target":b_target,"directory":backup_path,"keep":1,"intervalHours":24});
+    let first = ok(&mut b, "cloud_backup", req.clone());
+    assert_eq!(first["status"], "uploaded");
+    assert_eq!(ok(&mut b, "cloud_backup", req.clone())["status"], "waiting");
+    req["force"] = json!(true);
+    let second = ok(&mut b, "cloud_backup", req);
+    assert_eq!(second["cleanupPending"], 0);
+    let third = ok(
+        &mut a,
+        "cloud_backup",
+        json!({"target":a_target,"directory":format!("{path_a}/备份"),"keep":1,"intervalHours":1}),
+    );
+    assert_eq!(third["status"], "uploaded");
+    json!([first["name"], second["name"], third["name"]])
+}
+
+#[test]
+#[cfg(windows)]
+#[ignore = "uses an explicitly supplied shared WebDAV/SFTP test directory"]
+fn live_shared_test_folder() {
+    let env = |key| std::env::var(key).expect("missing live test setting");
+    let url = env("LEXLEDGER_TEST_DAV_ROOT");
+    let username = env("LEXLEDGER_TEST_DAV_USER");
+    let password = env("LEXLEDGER_TEST_DAV_SECRET");
+    let ssh_path = env("LEXLEDGER_TEST_SSH_DIR");
+    let alias = env("LEXLEDGER_TEST_SSH_ALIAS");
+    let dav = json!({"type":"webdav","url":url,"username":username,"password":password});
+    let ssh = json!({"type":"openssh","alias":alias,"directory":"/"});
+    let tmp = tempfile::tempdir().unwrap();
+    let mut c = Core::open(&tmp.path().join("empty.db"), &tmp.path().join("base.db")).unwrap();
+    let name = format!("lexledger-test-{}", uuid::Uuid::new_v4());
+    let out = ok(
+        &mut c,
+        "remote_directory",
+        json!({"target":dav,"path":"/","create":name}),
+    );
+    assert!(out["created"].as_bool().unwrap());
+    eprintln!("created {name}");
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .unwrap();
+    let child = format!("{}/{name}/", url.trim_end_matches('/'));
+    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let names = file_services(tmp.path(), &dav, &ssh, &name, &format!("{ssh_path}/{name}"));
+        rt.block_on(async {
+            for (i, file) in names.as_array().unwrap().iter().enumerate() {
+                let response = client
+                    .get(format!("{child}备份/{}", file.as_str().unwrap()))
+                    .basic_auth(&username, Some(&password))
+                    .send()
+                    .await
+                    .unwrap();
+                if i == 0 {
+                    assert_eq!(response.status().as_u16(), 404)
+                } else {
+                    assert!(response.status().is_success());
+                    verify_backup(tmp.path(), &response.bytes().await.unwrap(), i)
+                }
+            }
+        })
+    }));
+    rt.block_on(async {
+        let res = client
+            .delete(&child)
+            .basic_auth(&username, Some(&password))
+            .send()
+            .await
+            .unwrap();
+        assert!(res.status().is_success());
+        assert_eq!(
+            client
+                .get(&child)
+                .basic_auth(&username, Some(&password))
+                .send()
+                .await
+                .unwrap()
+                .status()
+                .as_u16(),
+            404
+        );
+    });
+    eprintln!("cleaned {name}");
+    if let Err(e) = run {
+        std::panic::resume_unwind(e)
+    }
+}
+fn verify_backup(root: &std::path::Path, data: &[u8], i: usize) {
+    let mut bytes = Vec::new();
+    flate2::read::GzDecoder::new(data)
+        .read_to_end(&mut bytes)
+        .unwrap();
+    let db = root.join(format!("restore-{i}.db"));
+    fs::write(&db, bytes).unwrap();
+    let mut copy = Core::open_existing(&db, &root.join("base.db")).unwrap();
+    let export = ok(&mut copy, "export_data", json!({}));
+    assert_eq!(export["personal"]["apple"]["note"], "second");
+    assert_eq!(export["books"].as_array().unwrap().len(), 1);
 }

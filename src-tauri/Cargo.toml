@@ -1,6 +1,6 @@
 [package]
 name="lexledger"
-version="0.1.3"
+version="0.1.4"
 edition="2021"
 license="PolyForm-Noncommercial-1.0.0"
 publish=false
@@ -14,6 +14,8 @@ tauri = { version = "2", features = ["custom-protocol"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde_json = "1"
 tauri-plugin-dialog = "2.9.0"
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
 [dev-dependencies]
 tempfile="3"
 [profile.dev]

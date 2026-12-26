@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { mkdirSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright-core'
 import { strToU8, zipSync } from 'fflate'
@@ -51,6 +52,7 @@ async function deck(modern) {
     0: strToU8('not media'),
   })
 }
+mkdirSync('.local/tmp', { recursive: true })
 const browser = await chromium.launch({
   channel: 'msedge',
   headless: true,
@@ -134,7 +136,7 @@ try {
   await page.getByText(/错词回炉/).waitFor()
   await page.waitForTimeout(250)
   assert.ok(await page.locator('.stage').evaluate((el) => el.scrollTop > 0))
-  await page.screenshot({ path: '.local/narrow.png' })
+  await page.screenshot({ path: '.local/tmp/narrow.png' })
   await fit()
   await key('e')
   await tap('快捷键')
@@ -154,7 +156,7 @@ try {
   await page.locator('dialog').evaluate((el) => {
     el.scrollTop = 0
   })
-  await page.screenshot({ path: '.local/key-settings.png' })
+  await page.screenshot({ path: '.local/tmp/key-settings.png' })
   await fit()
   await key('Escape')
   assert.equal(await page.locator('.grade kbd').last().textContent(), '1')
@@ -179,7 +181,7 @@ try {
   assert.equal(await label('bank助记').inputValue(), '第一行\n第二行')
   await page.setViewportSize({ width: 1250, height: 820 })
   await tap('全部')
-  await page.screenshot({ path: '.local/dark.png' })
+  await page.screenshot({ path: '.local/tmp/dark.png' })
   await fit()
   await page.getByTitle('切换主题').click()
   await label('搜索本书单词、释义或助记').fill('堤岸')

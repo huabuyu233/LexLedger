@@ -656,7 +656,9 @@ fn write_batch(tx: &Transaction<'_>, batch: &WriteBatch, rev: i64, at: i64) -> R
         }
     }
     for (book, key, progress) in &batch.progress {
-        put_progress(tx, book, key, progress, rev, at)?;
+        let reset = !batch.reset_reviews.is_empty()
+            && batch.reset_reviews.contains(&(book.clone(), key.clone()));
+        put_progress(tx, book, key, progress, reset, rev, at)?;
     }
     if let Some(prefs) = &batch.prefs {
         let id = stable_id("settings", "local");
@@ -767,6 +769,7 @@ fn put_progress(
     book: &str,
     key: &str,
     p: &Progress,
+    reset_reviews: bool,
     rev: i64,
     at: i64,
 ) -> Result<(), String> {
@@ -781,6 +784,10 @@ fn put_progress(
         .map_err(error)?
         .ok_or_else(|| format!("找不到学习进度关联的词条 {book}/{key}"))?;
     let progress_id = stable_id("progress", &membership);
+    if reset_reviews {
+        tx.execute("DELETE FROM reviews WHERE progress_id=?1", [&progress_id])
+            .map_err(error)?;
+    }
     let card = p.card.as_ref().map(json).transpose()?;
     let shuffled_card = p.shuffled_card.as_ref().map(json).transpose()?;
     let shuffled_history = json(&p.shuffled_history)?;

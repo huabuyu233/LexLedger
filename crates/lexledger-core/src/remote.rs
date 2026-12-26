@@ -8,6 +8,9 @@ use russh::{
 use russh_sftp::client::SftpSession;
 use std::{sync::Arc, time::Duration};
 use tokio::io::AsyncReadExt;
+#[path = "directories.rs"]
+mod directories;
+pub(crate) use directories::Location;
 
 pub(super) const MAX_PACK: usize = 16 * 1024 * 1024;
 #[derive(Deserialize)]
@@ -18,6 +21,8 @@ pub(super) const MAX_PACK: usize = 16 * 1024 * 1024;
     deny_unknown_fields
 )]
 pub enum Target {
+    #[cfg(windows)]
+    OpenSsh { alias: String, directory: String },
     Webdav {
         url: String,
         username: String,
@@ -101,6 +106,12 @@ impl client::Handler for Pinned {
     }
 }
 
+pub(super) enum SshConnection {
+    Direct(client::Handle<Pinned>),
+    #[cfg(windows)]
+    OpenSsh(tokio::process::Child),
+}
+
 pub(super) enum Remote {
     Dav {
         client: Client,
@@ -109,14 +120,31 @@ pub(super) enum Remote {
         password: String,
     },
     Ssh {
-        connection: client::Handle<Pinned>,
+        connection: SshConnection,
         files: SftpSession,
         dir: String,
     },
 }
 impl Target {
-    pub(super) async fn connect(self) -> Result<(String, Remote)> {
+    pub(super) async fn connect(self, location: Location<'_>) -> Result<(String, Remote)> {
         match self {
+            #[cfg(windows)]
+            Target::OpenSsh { alias, directory } => {
+                if directory.is_empty() || directory.contains('\0') {
+                    return Err(bad_target());
+                }
+                let (child, files) = openssh::connect(&alias).await?;
+                let dir = location.ssh_dir(&files, &directory).await?;
+                let id = stable_id("openssh", &json!([alias, dir]).to_string());
+                Ok((
+                    id,
+                    Remote::Ssh {
+                        connection: SshConnection::OpenSsh(child),
+                        files,
+                        dir,
+                    },
+                ))
+            }
             Target::Webdav {
                 url,
                 username,
@@ -132,6 +160,9 @@ impl Target {
                     .timeout(Duration::from_secs(45))
                     .build()
                     .map_err(network)?;
+                let root = location
+                    .dav_dir(&client, root, &username, &password)
+                    .await?;
                 let id = stable_id("webdav", &json!([root.as_str(), username]).to_string());
                 Ok((
                     id,
@@ -166,8 +197,6 @@ impl Target {
                 {
                     return Err(bad_target());
                 }
-                let dir = directory.trim_end_matches('/').to_owned();
-                let id = stable_id("sftp", &json!([host, port, dir, username]).to_string());
                 let mut config = client::Config::default();
                 config.inactivity_timeout = Some(Duration::from_secs(45));
                 let mut conn = client::connect(
@@ -194,12 +223,12 @@ impl Target {
                         .map_err(network)?
                         .flatten();
                     conn.authenticate_publickey(
-                        username,
+                        username.clone(),
                         PrivateKeyWithHashAlg::new(Arc::new(key), hash),
                     )
                     .await
                 } else {
-                    conn.authenticate_password(username, password.ok_or_else(bad_target)?)
+                    conn.authenticate_password(username.clone(), password.ok_or_else(bad_target)?)
                         .await
                 }
                 .map_err(network)?;
@@ -209,13 +238,12 @@ impl Target {
                 let ch = conn.channel_open_session().await.map_err(network)?;
                 ch.request_subsystem(true, "sftp").await.map_err(network)?;
                 let files = SftpSession::new(ch.into_stream()).await.map_err(network)?;
-                if !files.metadata(directory).await.map_err(network)?.is_dir() {
-                    return Err(bad_target());
-                }
+                let dir = location.ssh_dir(&files, &directory).await?;
+                let id = stable_id("sftp", &json!([host, port, dir, username]).to_string());
                 Ok((
                     id,
                     Remote::Ssh {
-                        connection: conn,
+                        connection: SshConnection::Direct(conn),
                         files,
                         dir,
                     },
@@ -226,6 +254,40 @@ impl Target {
 }
 
 impl Remote {
+    // Best effort: older DAV services do not always implement HEAD.
+    pub(super) async fn modified_ms(&self, name: &str) -> Option<i64> {
+        match self {
+            Self::Dav {
+                client,
+                root,
+                user,
+                password,
+            } => {
+                let response = client
+                    .head(root.join(name).ok()?)
+                    .basic_auth(user, Some(password))
+                    .timeout(Duration::from_secs(3))
+                    .send()
+                    .await
+                    .ok()?
+                    .error_for_status()
+                    .ok()?;
+                let date = response
+                    .headers()
+                    .get(reqwest::header::LAST_MODIFIED)?
+                    .to_str()
+                    .ok()?;
+                chrono::DateTime::parse_from_rfc2822(date)
+                    .ok()
+                    .map(|time| time.timestamp_millis())
+            }
+            Self::Ssh { files, dir, .. } => {
+                let attrs = files.metadata(format!("{dir}/{name}")).await.ok()?;
+                attrs.mtime.map(|seconds| i64::from(seconds) * 1000)
+            }
+        }
+    }
+
     pub(super) async fn close(self) {
         if let Self::Ssh {
             files, connection, ..
@@ -233,12 +295,20 @@ impl Remote {
         {
             let _ = files.close().await;
             drop(files);
-            let _ = connection
-                .disconnect(russh::Disconnect::ByApplication, "", "")
-                .await;
-            // disconnect queues a message. Let the transport flush before
-            // the per-call executor is dropped.
-            let _ = tokio::time::timeout(Duration::from_secs(2), connection).await;
+            let timeout = Duration::from_secs(2);
+            match connection {
+                SshConnection::Direct(conn) => {
+                    let _ = conn
+                        .disconnect(russh::Disconnect::ByApplication, "", "")
+                        .await;
+                    // Let the queued disconnect flush before the executor is dropped.
+                    let _ = tokio::time::timeout(timeout, conn).await;
+                }
+                #[cfg(windows)]
+                SshConnection::OpenSsh(mut child) => {
+                    let _ = tokio::time::timeout(timeout, child.wait()).await;
+                }
+            }
         }
     }
     pub(super) async fn get(&self, name: &str, limit: usize) -> Result<Option<Vec<u8>>> {

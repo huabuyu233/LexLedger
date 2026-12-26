@@ -139,7 +139,11 @@ fn versioned_api_preserves_shared_personal_and_study_state() {
         call(&mut core, "get_session", json!({"sessionId":sid}))["error"]["code"],
         "stale_session"
     );
-    ok(&mut core, "end_session", json!({"sessionId":shuffled["id"]}));
+    ok(
+        &mut core,
+        "end_session",
+        json!({"sessionId":shuffled["id"]}),
+    );
     let back = start(&mut core, &first, "main");
     let back_rows = window(&mut core, &back);
     assert!(back_rows
@@ -250,11 +254,7 @@ fn reset_and_delete_book_only_touch_that_books_progress() {
     let second_rows = rows(&mut core, &second);
     assert_eq!(second_rows[0]["star"], true);
     assert_eq!(second_rows[0]["note"], "共享助记");
-    ok(
-        &mut core,
-        "select_book",
-        json!({"bookId":first}),
-    );
+    ok(&mut core, "select_book", json!({"bookId":first}));
     let deleted = ok(&mut core, "delete_book", json!({"bookId":first}));
     assert_eq!(deleted["deleted"], true);
     let listed = ok(&mut core, "list_books", json!({}));
@@ -263,7 +263,11 @@ fn reset_and_delete_book_only_touch_that_books_progress() {
     assert_eq!(books[0]["id"], second);
     let settings = ok(&mut core, "get_settings", json!({}));
     assert_eq!(settings["active"], second);
-    assert!(settings["quick_positions"].as_object().unwrap().get(&first).is_none());
+    assert!(settings["quick_positions"]
+        .as_object()
+        .unwrap()
+        .get(&first)
+        .is_none());
     assert_eq!(
         call(&mut core, "query_words", json!({"bookId":first}))["error"]["code"],
         "not_found"
@@ -361,6 +365,49 @@ fn any_unlocked_answer_in_session_can_be_corrected() {
 }
 
 #[test]
+fn correcting_the_first_graduating_answer_recomputes_eligibility() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = Core::open(&dir.path().join("user.db"), &dir.path().join("lexicon.db")).unwrap();
+    let book = ok(
+        &mut core,
+        "import_book",
+        json!({"name":"改判","entries":[{"word":"apple"}]}),
+    )["bookId"]
+        .clone();
+    let mut now = 1_700_000_000_000_i64;
+    for _ in 0..12 {
+        let params = json!({"bookId":book,"nowMs":now,"timezoneOffsetMinutes":0});
+        let session = ok(&mut core, "start_session", params.clone());
+        let id = &session["currentTaskId"];
+        ok(
+            &mut core,
+            "answer",
+            json!({"sessionId":session["id"],"taskId":id,"ok":true,"atMs":now}),
+        );
+        if ok(&mut core, "plan_study", params.clone())["graduated"] == 1 {
+            for correct in [false, true, false] {
+                ok(
+                    &mut core,
+                    "correct_answer",
+                    json!({"sessionId":session["id"],"answerId":id,"ok":correct}),
+                );
+                let plan = ok(&mut core, "plan_study", params.clone());
+                assert_eq!(plan["graduated"], u8::from(correct));
+                assert_eq!(plan["shuffledNew"], u8::from(correct));
+            }
+            return;
+        }
+        ok(&mut core, "end_session", json!({"sessionId":session["id"]}));
+        now += rows(&mut core, book.as_str().unwrap())[0]["card"]["scheduled_days"]
+            .as_i64()
+            .unwrap()
+            * 86_400_000
+            + 1_000;
+    }
+    panic!("word never graduated");
+}
+
+#[test]
 fn shuffled_review_only_covers_graduated_words_and_tracks_separately() {
     let dir = tempfile::tempdir().unwrap();
     let user = dir.path().join("user.db");
@@ -393,11 +440,7 @@ fn shuffled_review_only_covers_graduated_words_and_tracks_separately() {
             "answer",
             json!({"sessionId":session["id"],"taskId":task,"ok":true,"atMs":now}),
         );
-        ok(
-            &mut core,
-            "end_session",
-            json!({"sessionId":session["id"]}),
-        );
+        ok(&mut core, "end_session", json!({"sessionId":session["id"]}));
         scheduled = rows(&mut core, &book)[0]["card"]["scheduled_days"]
             .as_i64()
             .unwrap();
@@ -406,7 +449,10 @@ fn shuffled_review_only_covers_graduated_words_and_tracks_separately() {
         }
         now += scheduled * 86_400_000 + 1_000;
     }
-    assert!(scheduled >= 7, "ordered interval never graduated: {scheduled}");
+    assert!(
+        scheduled >= 7,
+        "ordered interval never graduated: {scheduled}"
+    );
     let before = rows(&mut core, &book)[0].clone();
     let plan = ok(
         &mut core,
@@ -434,7 +480,10 @@ fn shuffled_review_only_covers_graduated_words_and_tracks_separately() {
         "answer",
         json!({"sessionId":shuffled["id"],"taskId":task,"ok":false,"atMs":now}),
     );
-    assert_eq!(wrong["remaining"], 1, "wrong shuffled answer queues its own retry");
+    assert_eq!(
+        wrong["remaining"], 1,
+        "wrong shuffled answer queues its own retry"
+    );
     let corrected = ok(
         &mut core,
         "correct_answer",

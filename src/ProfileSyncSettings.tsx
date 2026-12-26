@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeftRight, CloudUpload, Users } from 'lucide-react'
 import { desktopCall } from './apiClient'
 import './profile-sync.css'
+import { CloudChoices } from './CloudChoices'
+import { saveServer, storeDirectories, deviceDirectories, type SyncRequest } from './DeviceSync'
 
 type Profile = { id: string; name: string }
 type ProfileList = { active: string; profiles: Profile[] }
@@ -27,13 +29,16 @@ const emptyConnection: Connection = {
   fingerprint: '',
 }
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i
-const keyFor = (id: string) => `lexledger.sync.connection.${id}`
+const connectionKey = 'lexledger.sync.connection'
 
-// Only these non-secret fields are stored. WebDAV URLs are never saved, since
-// some servers embed access tokens in the URL path.
+// Read old form hints for migration. New connections are only stored via DPAPI.
 function readConnection(id: string): Connection {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(keyFor(id)) || '{}')
+    const saved: unknown = JSON.parse(
+      localStorage.getItem(connectionKey) ||
+        localStorage.getItem(`lexledger.sync.connection.${id}`) ||
+        '{}',
+    )
     if (!saved || typeof saved !== 'object') return { ...emptyConnection }
     const s = saved as Record<string, unknown>
     const field = (key: string, fallback = '') =>
@@ -50,26 +55,6 @@ function readConnection(id: string): Connection {
     }
   } catch {
     return { ...emptyConnection }
-  }
-}
-
-function saveConnection(id: string, c: Connection) {
-  try {
-    const { type, davUser, host, port, directory, sshUser, fingerprint } = c
-    const fields =
-      type === 'webdav'
-        ? { type, davUser: davUser.trim() }
-        : {
-            type,
-            host: host.trim(),
-            port,
-            directory: directory.trim(),
-            sshUser: sshUser.trim(),
-            fingerprint: fingerprint.trim(),
-          }
-    localStorage.setItem(keyFor(id), JSON.stringify(fields))
-  } catch {
-    // Storage may be unavailable. Sync itself can still succeed.
   }
 }
 
@@ -130,13 +115,25 @@ function davAddress(value: string): URL {
   return url
 }
 
-export function ProfileSyncSettings({ onBusy }: { onBusy: (value: boolean) => void }) {
+export function ProfileSyncSettings({
+  onBusy,
+  onSync,
+}: {
+  onBusy: (value: boolean) => void
+  onSync: (request: SyncRequest) => void
+}) {
+  const [directories, setDirectories] = useState(deviceDirectories)
+  const [syncName, setSyncName] = useState('')
+  const [editing, setEditing] = useState<string | null>(null)
   const [list, setList] = useState<ProfileList | null>(null)
   const [selected, setSelected] = useState('')
   const [confirmSwitch, setConfirmSwitch] = useState(false)
   const [name, setName] = useState('')
   const [pairId, setPairId] = useState('')
   const [connection, setConnection] = useState<Connection>({ ...emptyConnection })
+  const [sshHosts, setSshHosts] = useState<string[]>([])
+  const [sshAlias, setSshAlias] = useState('')
+  const useSshConfig = connection.type === 'sftp' && !!sshAlias
   const [allowHttp, setAllowHttp] = useState(false)
   const [auth, setAuth] = useState<'password' | 'key'>('password')
   const [keySource, setKeySource] = useState<'text' | 'file'>('text')
@@ -152,6 +149,13 @@ export function ProfileSyncSettings({ onBusy }: { onBusy: (value: boolean) => vo
 
   useEffect(() => {
     let live = true
+    desktopCall<{ hosts: string[] }>('list_ssh_hosts')
+      .then(({ hosts }) => {
+        if (live) setSshHosts(hosts)
+      })
+      .catch(() => {
+        if (live) setSshHosts([])
+      })
     desktopCall<ProfileList>('list_profiles')
       .then((data) => {
         if (!live) return
@@ -251,7 +255,7 @@ export function ProfileSyncSettings({ onBusy }: { onBusy: (value: boolean) => vo
   async function sync(event: FormEvent) {
     event.preventDefault()
     if (!list) return
-    const ok = await run(async () => {
+    await run(async () => {
       let target: object
       const c = connection
       if (c.type === 'webdav') {
@@ -261,6 +265,8 @@ export function ProfileSyncSettings({ onBusy }: { onBusy: (value: boolean) => vo
         if (!c.davUser.trim() || c.davUser.includes(':') || !password)
           throw new InputError('请输入 WebDAV 账号和密码。')
         target = { type: 'webdav', url: url.href, username: c.davUser.trim(), password, allowHttp }
+      } else if (useSshConfig) {
+        target = { type: 'openssh', alias: sshAlias, directory: '/' }
       } else {
         const host = c.host.trim()
         const port = Number(c.port)
@@ -272,7 +278,6 @@ export function ProfileSyncSettings({ onBusy }: { onBusy: (value: boolean) => vo
           !Number.isInteger(port) ||
           port < 1 ||
           port > 65535 ||
-          !c.directory.trim() ||
           !c.sshUser.trim() ||
           !/^SHA256:[A-Za-z0-9+/]{43}$/.test(fingerprint)
         ) {
@@ -285,7 +290,7 @@ export function ProfileSyncSettings({ onBusy }: { onBusy: (value: boolean) => vo
           type: 'sftp',
           host,
           port,
-          directory: c.directory.trim(),
+          directory: '/',
           username: c.sshUser.trim(),
           hostKeySha256: fingerprint,
           ...(auth === 'password'
@@ -293,14 +298,29 @@ export function ProfileSyncSettings({ onBusy }: { onBusy: (value: boolean) => vo
             : { privateKey, ...(passphrase ? { passphrase } : {}) }),
         }
       }
-      try {
-        await desktopCall('sync_now', { profileId: list.active, target })
-        saveConnection(list.active, c)
-      } finally {
-        clearSecrets()
-      }
+      const label = syncName.trim()
+      if (
+        !label ||
+        directories.entries.some(
+          (e) =>
+            e.id !== editing &&
+            e.label.split(' · ').slice(1).join(' · ').toLowerCase() === label.toLowerCase(),
+        )
+      )
+        throw new InputError('请填写不重复的服务器名称。')
+      setDirectories(
+        await saveServer(
+          label,
+          target,
+          c.type === 'webdav' ? 'WebDAV' : 'SFTP',
+          editing || undefined,
+        ),
+      )
+      clearSecrets()
+      setEditing(null)
+      setSyncName('')
+      setNotice('已保存服务器。请在实时同步或定时备份中选择。')
     })
-    if (ok) window.location.reload()
   }
 
   let isHttp = false
@@ -420,203 +440,310 @@ export function ProfileSyncSettings({ onBusy }: { onBusy: (value: boolean) => vo
       </details>
       <details>
         <summary>
-          <CloudUpload /> 手动同步
+          <CloudUpload /> 文件服务器
         </summary>
-        <form className="profile-sync-content" onSubmit={sync} autoComplete="off">
-          <fieldset disabled={busy || !list}>
-            <label className="profile-sync-field">
-              同步方式
-              <select
-                value={connection.type}
-                onChange={(e) => {
-                  update('type', e.target.value as Connection['type'])
-                  clearSecrets()
-                  setAllowHttp(false)
-                }}
-              >
-                <option value="webdav">WebDAV</option>
-                <option value="sftp">SFTP</option>
-              </select>
-            </label>
-            {connection.type === 'webdav' ? (
-              <>
-                <label className="profile-sync-field">
-                  WebDAV 专用目录地址
-                  <input
-                    value={connection.davUrl}
-                    onChange={(e) => update('davUrl', e.target.value)}
-                    placeholder="https://dav.example.org/lexledger/"
-                    spellCheck={false}
-                    autoComplete="off"
-                    required
-                  />
-                </label>
-                <small>默认使用 HTTPS。地址仅在本次打开设置期间保留，请勿在地址中填写密钥。</small>
-                {isHttp && (
-                  <label className="profile-sync-warning">
-                    <input
-                      type="checkbox"
-                      checked={allowHttp}
-                      onChange={(e) => setAllowHttp(e.target.checked)}
-                    />
-                    我了解 HTTP 会明文传输账号、密码和学习数据，仍要使用。
-                  </label>
-                )}
-                <label className="profile-sync-field">
-                  账号
-                  <input
-                    value={connection.davUser}
-                    onChange={(e) => update('davUser', e.target.value)}
-                    autoComplete="off"
-                    required
-                  />
-                </label>
-              </>
-            ) : (
-              <>
-                <div className="profile-sync-grid">
-                  <label className="profile-sync-field">
-                    主机
-                    <input
-                      value={connection.host}
-                      onChange={(e) => update('host', e.target.value)}
-                      placeholder="sftp.example.org"
-                      autoComplete="off"
-                      spellCheck={false}
-                      required
-                    />
-                  </label>
-                  <label className="profile-sync-field">
-                    端口
-                    <input
-                      type="number"
-                      min="1"
-                      max="65535"
-                      value={connection.port}
-                      onChange={(e) => update('port', e.target.value)}
-                      required
-                    />
-                  </label>
-                </div>
-                <label className="profile-sync-field">
-                  专用目录
-                  <input
-                    value={connection.directory}
-                    onChange={(e) => update('directory', e.target.value)}
-                    placeholder="/data/lexledger"
-                    autoComplete="off"
-                    spellCheck={false}
-                    required
-                  />
-                </label>
-                <label className="profile-sync-field">
-                  账号
-                  <input
-                    value={connection.sshUser}
-                    onChange={(e) => update('sshUser', e.target.value)}
-                    autoComplete="off"
-                    required
-                  />
-                </label>
-                <label className="profile-sync-field">
-                  服务器主机密钥指纹
-                  <input
-                    value={connection.fingerprint}
-                    onChange={(e) => update('fingerprint', e.target.value)}
-                    placeholder="SHA256:…"
-                    autoComplete="off"
-                    spellCheck={false}
-                    required
-                  />
-                </label>
-                <small>请通过可信渠道核对服务器的 SHA256 指纹。</small>
-                <label className="profile-sync-field">
-                  认证方式
-                  <select
-                    value={auth}
-                    onChange={(e) => {
-                      setAuth(e.target.value as 'password' | 'key')
-                      clearSecrets()
-                    }}
-                  >
-                    <option value="password">密码</option>
-                    <option value="key">SSH 私钥</option>
-                  </select>
-                </label>
-              </>
-            )}
-            {connection.type === 'webdav' || auth === 'password' ? (
+        <div className="profile-sync-content">
+          {directories.entries.map((e) => {
+            const used = directories.active === e.id || e.backupPath !== undefined
+            return (
+              <div className="profile-sync-row" key={e.id}>
+                <span>
+                  {e.label} {used ? '· 使用中' : ''}
+                </span>
+                <button
+                  disabled={busy || used}
+                  onClick={() => {
+                    clearSecrets()
+                    setEditing(e.id)
+                    setSyncName(e.label.split(' · ').slice(1).join(' · '))
+                    setConnection({
+                      ...emptyConnection,
+                      type: e.label.startsWith('SFTP') ? 'sftp' : 'webdav',
+                    })
+                    setSshAlias('')
+                  }}
+                >
+                  重新配置
+                </button>
+                <button
+                  disabled={busy || used}
+                  onClick={() => {
+                    if (confirm('从本机移除 ' + e.label + '？')) {
+                      setEditing(null)
+                      setDirectories(
+                        storeDirectories({
+                          ...directories,
+                          entries: directories.entries.filter((x) => x.id !== e.id),
+                        }),
+                      )
+                    }
+                  }}
+                >
+                  移除
+                </button>
+              </div>
+            )
+          })}
+          {editing === null && (
+            <button
+              className="primary"
+              onClick={() => {
+                clearSecrets()
+                setSyncName('')
+                setConnection({ ...emptyConnection })
+                setSshAlias('')
+                setEditing('')
+              }}
+            >
+              添加文件服务器
+            </button>
+          )}
+        </div>
+        {editing !== null && (
+          <form className="profile-sync-content" onSubmit={sync} autoComplete="off">
+            <fieldset disabled={busy || !list}>
               <label className="profile-sync-field">
-                密码或应用密码
+                服务器名称（必填）
                 <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="off"
-                  required
+                  value={syncName}
+                  maxLength={32}
+                  onChange={(e) => setSyncName(e.target.value)}
+                  placeholder="例如 家中 NAS"
                 />
               </label>
-            ) : (
-              <>
-                <label className="profile-sync-field">
-                  私钥来源
-                  <select
-                    value={keySource}
-                    onChange={(e) => {
-                      setKeySource(e.target.value as 'text' | 'file')
-                      clearSecrets()
-                    }}
-                  >
-                    <option value="text">粘贴正文</option>
-                    <option value="file">选择文件</option>
-                  </select>
-                </label>
-                {keySource === 'text' ? (
+              <label className="profile-sync-field">
+                连接方式
+                <select
+                  value={connection.type}
+                  onChange={(e) => {
+                    update('type', e.target.value as Connection['type'])
+                    clearSecrets()
+                    setAllowHttp(false)
+                  }}
+                >
+                  <option value="webdav">WebDAV</option>
+                  <option value="sftp">SFTP</option>
+                </select>
+              </label>
+              {connection.type === 'webdav' ? (
+                <>
                   <label className="profile-sync-field">
-                    私钥正文
-                    <textarea
-                      value={privateKey}
-                      onChange={(e) => setPrivateKey(e.target.value)}
-                      rows={4}
+                    WebDAV 服务根地址
+                    <input
+                      value={connection.davUrl}
+                      onChange={(e) => update('davUrl', e.target.value)}
+                      placeholder="https://dav.example.org/lexledger/"
                       spellCheck={false}
                       autoComplete="off"
                       required
                     />
                   </label>
-                ) : (
+                  <small>默认使用 HTTPS。两台设备请填写同一个专用目录。</small>
+                  {isHttp && (
+                    <label className="profile-sync-warning">
+                      <input
+                        type="checkbox"
+                        checked={allowHttp}
+                        onChange={(e) => setAllowHttp(e.target.checked)}
+                      />
+                      我了解 HTTP 会明文传输账号、密码和学习数据，仍要使用。
+                    </label>
+                  )}
                   <label className="profile-sync-field">
-                    选择私钥文件
+                    账号
                     <input
-                      type="file"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0]
-                        e.target.value = ''
-                        void readKeyFile(file)
-                      }}
+                      value={connection.davUser}
+                      onChange={(e) => update('davUser', e.target.value)}
+                      autoComplete="off"
+                      required
                     />
-                    {keyName && <small>已选择 {keyName}</small>}
                   </label>
-                )}
+                </>
+              ) : (
+                <>
+                  <label className="profile-sync-field">
+                    本机 SSH 配置
+                    <select
+                      value={sshAlias}
+                      onChange={(e) => {
+                        clearSecrets()
+                        setSshAlias(e.target.value)
+                      }}
+                    >
+                      <option value="">手动填写</option>
+                      {sshHosts.map((alias) => (
+                        <option key={alias} value={alias}>
+                          {alias}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {useSshConfig ? (
+                    <small>
+                      使用本机 OpenSSH 的账号、端口和密钥。请确保此主机已受信任，且可免密登录。
+                    </small>
+                  ) : (
+                    <>
+                      {!sshHosts.length && (
+                        <small>未在 ~/.ssh/config 中找到可选主机，可手动填写。</small>
+                      )}
+                      <div className="profile-sync-grid">
+                        <label className="profile-sync-field">
+                          主机
+                          <input
+                            value={connection.host}
+                            onChange={(e) => update('host', e.target.value)}
+                            placeholder="sftp.example.org"
+                            autoComplete="off"
+                            spellCheck={false}
+                            required
+                          />
+                        </label>
+                        <label className="profile-sync-field">
+                          端口
+                          <input
+                            type="number"
+                            min="1"
+                            max="65535"
+                            value={connection.port}
+                            onChange={(e) => update('port', e.target.value)}
+                            required
+                          />
+                        </label>
+                      </div>
+                    </>
+                  )}
+                  {!useSshConfig && (
+                    <>
+                      <label className="profile-sync-field">
+                        账号
+                        <input
+                          value={connection.sshUser}
+                          onChange={(e) => update('sshUser', e.target.value)}
+                          autoComplete="off"
+                          required
+                        />
+                      </label>
+                      <label className="profile-sync-field">
+                        服务器主机密钥指纹
+                        <input
+                          value={connection.fingerprint}
+                          onChange={(e) => update('fingerprint', e.target.value)}
+                          placeholder="SHA256:…"
+                          autoComplete="off"
+                          spellCheck={false}
+                          required
+                        />
+                      </label>
+                      <small>请通过可信渠道核对服务器的 SHA256 指纹。</small>
+                      <label className="profile-sync-field">
+                        认证方式
+                        <select
+                          value={auth}
+                          onChange={(e) => {
+                            setAuth(e.target.value as 'password' | 'key')
+                            clearSecrets()
+                          }}
+                        >
+                          <option value="password">密码</option>
+                          <option value="key">SSH 私钥</option>
+                        </select>
+                      </label>
+                    </>
+                  )}
+                </>
+              )}
+              {useSshConfig ? null : connection.type === 'webdav' || auth === 'password' ? (
                 <label className="profile-sync-field">
-                  私钥口令（如有）
+                  密码或应用密码
                   <input
                     type="password"
-                    value={passphrase}
-                    onChange={(e) => setPassphrase(e.target.value)}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
                     autoComplete="off"
+                    required
                   />
                 </label>
-              </>
-            )}
-            <small>
-              密码、私钥和口令仅用于本次连接。服务器可读取同步数据，请使用单独授权的目录。
-            </small>
-            <button type="submit" className="primary" disabled={busy || !list}>
-              <CloudUpload /> 立即同步
-            </button>
-          </fieldset>
-        </form>
+              ) : (
+                <>
+                  <label className="profile-sync-field">
+                    私钥来源
+                    <select
+                      value={keySource}
+                      onChange={(e) => {
+                        setKeySource(e.target.value as 'text' | 'file')
+                        clearSecrets()
+                      }}
+                    >
+                      <option value="text">粘贴正文</option>
+                      <option value="file">选择文件</option>
+                    </select>
+                  </label>
+                  {keySource === 'text' ? (
+                    <label className="profile-sync-field">
+                      私钥正文
+                      <textarea
+                        value={privateKey}
+                        onChange={(e) => setPrivateKey(e.target.value)}
+                        rows={4}
+                        spellCheck={false}
+                        autoComplete="off"
+                        required
+                      />
+                    </label>
+                  ) : (
+                    <label className="profile-sync-field">
+                      选择私钥文件
+                      <input
+                        type="file"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0]
+                          e.target.value = ''
+                          void readKeyFile(file)
+                        }}
+                      />
+                      {keyName && <small>已选择 {keyName}</small>}
+                    </label>
+                  )}
+                  <label className="profile-sync-field">
+                    私钥口令（如有）
+                    <input
+                      type="password"
+                      value={passphrase}
+                      onChange={(e) => setPassphrase(e.target.value)}
+                      autoComplete="off"
+                    />
+                  </label>
+                </>
+              )}
+              <small>凭据在本机加密保存，所有词书共用。服务器可读取同步与备份数据。</small>
+              <div className="profile-sync-row">
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearSecrets()
+                    setEditing(null)
+                  }}
+                >
+                  取消
+                </button>
+                <button className="primary" type="submit">
+                  保存服务器
+                </button>
+              </div>
+            </fieldset>
+          </form>
+        )}
       </details>
+      {[false, true].map((b) => (
+        <CloudChoices
+          key={String(b)}
+          data={directories}
+          update={setDirectories}
+          backup={b}
+          check={() => onSync({})}
+        />
+      ))}
       {busy && <p role="status">正在处理，请稍候…</p>}
       {notice && <p role="status">{notice}</p>}
       {error && (

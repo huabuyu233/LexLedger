@@ -146,6 +146,10 @@ fun TabletApp(
 
     val listState = rememberLazyListState()
     var studyMode by rememberSaveable { mutableStateOf("main") }
+    if (state.quick != null) {
+        QuickBrowseScreen(book.name, state.quick, viewModel, tablet = true)
+        return
+    }
     val study = state.study
     val entries = remember(study?.id, state.sessionRows, state.fullStudyRows) {
         if (study != null) buildSessionEntries(state.sessionRows) else emptyList()
@@ -218,6 +222,8 @@ fun TabletApp(
                     height = 44,
                 )
             } else {
+                QuickEntryButton(state, viewModel)
+                Spacer(Modifier.width(10.dp))
                 StudyModeSwitch(
                     mode = studyMode,
                     mainDue = state.plan.due + state.plan.practice,

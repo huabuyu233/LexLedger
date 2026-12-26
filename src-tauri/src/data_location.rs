@@ -18,6 +18,12 @@ pub struct DataLocation {
     pointer: PathBuf,
 }
 
+impl AsMut<Core> for DataLocation {
+    fn as_mut(&mut self) -> &mut Core {
+        &mut self.core
+    }
+}
+
 impl DataLocation {
     pub fn open(
         default: PathBuf,

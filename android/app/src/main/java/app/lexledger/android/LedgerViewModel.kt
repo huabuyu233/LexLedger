@@ -42,15 +42,17 @@ class LedgerRepository(filesDir: File) : AutoCloseable {
     private val userDb = File(filesDir, "lexledger-user.db")
     private val lexiconDb = File(filesDir, "lexledger-lexicon.db")
     private var backend: Backend? = null
+    var changed: () -> Unit = {}
 
     suspend fun call(method: String, params: JSONObject = JSONObject()): JSONObject =
         withContext(Dispatchers.IO) {
-            mutex.withLock {
-                val db = backend ?: try {
+            val db = mutex.withLock {
+                backend ?: try {
                     Backend(userDb.absolutePath, lexiconDb.absolutePath).also { backend = it }
                 } catch (error: Exception) {
                     throw LedgerApiException("open", "无法打开本机词库，请检查存储空间后重试")
                 }
+            }
                 val request = JSONObject()
                     .put("apiVersion", 1)
                     .put("method", method)
@@ -61,6 +63,7 @@ class LedgerRepository(filesDir: File) : AutoCloseable {
                     throw LedgerApiException("bridge_error", "本机后端暂时不可用，请重试")
                 }
                 if (response.optBoolean("ok", false)) {
+                    if(method in listOf("answer","correct_answer","end_session","set_star","set_cut","set_personal","delete_book","reset_book","commit_import","import_book") || (method=="quick_browse" && params.optString("action")!="resume")) changed()
                     response.optJSONObject("result") ?: JSONObject()
                 } else {
                     val failure = response.optJSONObject("error")
@@ -69,7 +72,6 @@ class LedgerRepository(filesDir: File) : AutoCloseable {
                         failure?.optString("message", "操作失败，请重试") ?: "操作失败，请重试",
                     )
                 }
-            }
         }
 
     override fun close() {
@@ -98,6 +100,8 @@ data class LedgerUiState(
     val filter: WordFilter = WordFilter.ALL,
     val query: String = "",
     val plan: PlanStats = PlanStats(),
+    val quick: QuickBrowseState? = null,
+    val sync: SyncDialogState? = null,
     val study: StudySummary? = null,
     val sessionRows: List<SessionRow> = emptyList(),
     val activeRow: SessionRow? = null,
@@ -128,6 +132,36 @@ private data class LibraryData(
 
 class LedgerViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = LedgerRepository(application.filesDir)
+    val connection = DeviceConnection(application)
+    private var pendingTarget: JSONObject? = null
+    private var paused = false
+    var checking = false
+        private set
+
+    private var pendingChange: Job? = null
+    init {
+        repository.changed = {
+            viewModelScope.launch {
+                pendingChange?.cancel()
+                pendingChange = viewModelScope.launch {
+                    delay(850)
+                    while (checking) delay(300)
+                    checkInBackground()
+                }
+            }
+            Unit
+        }
+    }
+    fun backupDue() {
+        viewModelScope.launch { connection.backup(repository::call) }
+    }
+    fun checkInBackground() {
+        val s = _state.value
+        if (!paused && connection.saved && !checking && !s.loading && s.fatalError == null &&
+            s.sync == null && !s.bookBusy &&
+            !s.importBusy && s.importPreview == null && s.editTarget == null && !s.editBusy
+        ) sync(background = true)
+    }
     private val _state = MutableStateFlow(LedgerUiState())
     val state = _state.asStateFlow()
 
@@ -137,6 +171,77 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     init {
         viewModelScope.launch {
             refreshAllNow(initial = true)
+            if (_state.value.fatalError == null && connection.saved) sync(startup = true)
+        }
+    }
+
+    fun dismissSync() {
+        if (_state.value.sync?.busy == true) return
+        if (_state.value.sync?.prompt != null) paused = true
+        pendingTarget = null
+        _state.update { it.copy(sync = null) }
+    }
+
+    fun resolveSync(choice: String) {
+        val prompt = _state.value.sync?.prompt ?: return
+        val decision = JSONObject().put("choice", choice).put("token", prompt.getString("token"))
+        sync(pendingTarget, decision = decision)
+    }
+
+    fun sync(target: JSONObject? = null, remember: Boolean = false, startup: Boolean = false, decision: JSONObject? = null, name: String = "", background: Boolean = false) {
+        if (checking) return
+        checking = true
+        if (!background) _state.update { it.copy(sync = SyncDialogState(busy = true)) }
+        viewModelScope.launch {
+            try {
+                val credentials = target ?: withContext(Dispatchers.IO) { connection.read() }
+                val params = JSONObject().put("target", credentials).put("startup", startup).put("decision", decision)
+                val serverId=connection.active
+                params.put("directory",connection.path(serverId,false))
+                params.put("deferIncoming", _state.value.study!=null || _state.value.quick!=null)
+                val result = repository.call("sync_check", params.put("background", background))
+                if(background && (serverId!=connection.active || result.optString("status")=="deferred")) return@launch
+                val saveFailed = remember && withContext(Dispatchers.IO) {
+                    runCatching { connection.save(credentials, name) }.isFailure
+                }
+                val warning = if (saveFailed) "本机凭据未能保存，请重新配置启动同步。" else null
+                if (result.has("token")) {
+                    pendingTarget = credentials
+                    _state.update { it.copy(sync = SyncDialogState(prompt = result, message = warning)) }
+                } else {
+                    pendingTarget = null
+                    val received = result.getInt("received")
+                    val sent = result.getInt("sent")
+                    val deferred = result.optInt("deferred")
+                    if (!background) paused = deferred > 0
+                    if (received > 0 && _state.value.study==null) refreshAllNow(initial = false)
+                    val message = when {
+                        warning != null -> warning
+                        background -> null
+                        deferred > 0 -> "已下载 $received 项，另有 $deferred 项本地改动暂未上传。"
+                        received + sent > 0 -> "已下载 $received 项，上传 $sent 项。"
+                        !startup -> "本地与云端一致。"
+                        else -> null
+                    }
+                    _state.update { it.copy(sync = null, notice = message) }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                pendingTarget = null
+                if (background) return@launch
+                val message = when ((error as? LedgerApiException)?.code) {
+                    "sync_library" -> "云端目录已关联其他存档，请检查同步目录。"
+                    "sync_invalid" -> "云端存档不完整或不兼容，已保留本地记录。"
+                    "study_active" -> "请先退出背诵，再进行同步。"
+                    "sync_auth", "ssh_key", "ssh_connect" -> "请检查同步账号、密码或服务器指纹。"
+                    null -> "无法读取本机同步凭据，请重新配置。"
+                    else -> "同步未完成，请检查网络和连接设置。"
+                }
+                _state.update { it.copy(sync = null, error = message + "可继续使用本地词书。") }
+            } finally {
+                checking = false
+            }
         }
     }
 
@@ -239,6 +344,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                     fatalError = null,
                     books = next.books,
                     activeBookId = next.activeBookId,
+                    quick = if (changedBook) null else it.quick,
                     settings = next.settings,
                     rows = next.rows,
                     rowsTotal = next.rowsTotal,
@@ -324,6 +430,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                 _state.update {
                     it.copy(
                         activeBookId = bookId,
+                        quick = null,
                         chapter = null,
                         filter = WordFilter.ALL,
                         query = "",
@@ -390,10 +497,44 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         reloadLibrary()
     }
 
+    fun closeQuickBrowse() {
+        _state.update { it.copy(quick = null) }
+    }
+
+    fun quickBrowse(action: QuickAction) {
+        val current = _state.value
+        val bookId = current.activeBookId ?: return
+        val quick = current.quick
+        if (current.study != null || current.studyBusy || current.bookBusy || quick?.busy == true) return
+        if (quick == null && action != QuickAction.RESUME) return
+        val frame = quick?.frame
+        if (action == QuickAction.PEEK && frame?.details != null) {
+            _state.update { it.copy(quick = QuickBrowseState(frame.copy(details = null))) }
+            return
+        }
+        val request = QuickBrowseState(frame, busy = true)
+        _state.update { it.copy(quick = request, notice = null, error = null) }
+        viewModelScope.launch {
+            val result = try {
+                val reply = repository.call(
+                    "quick_browse",
+                    JSONObject().put("bookId", bookId).put("action", action.wireName),
+                )
+                QuickBrowseState(parseQuickFrame(reply))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                QuickBrowseState(error = userFacingError(error))
+            }
+            // A late reply must not reopen a closed screen or replace a newer request.
+            _state.update { if (it.quick === request && it.activeBookId == bookId) it.copy(quick = result) else it }
+        }
+    }
+
     fun startStudy(mode: String = "main", fullRows: Boolean) {
         val current = _state.value
         val bookId = current.activeBookId ?: return
-        if (current.studyBusy) return
+        if (current.studyBusy || current.quick != null) return
         viewModelScope.launch {
             _state.update { it.copy(studyBusy = true, error = null, notice = null) }
             try {

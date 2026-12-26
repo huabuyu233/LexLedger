@@ -19,7 +19,9 @@
 | list_profiles | 无，返回 active 和 profiles |
 | create_profile | name，可选 profileId 用于另一设备配对。创建后需显式选择 |
 | select_profile | profileId，切换后旧背诵会话失效 |
-| sync_now | profileId、target，见下方示例 |
+| sync_check | target，可选 startup、background 或 decision。新客户端使用此接口 |
+| list_ssh_hosts | 仅 Windows，返回本机 OpenSSH 配置的可选别名 hosts |
+| sync_now | 兼容旧版，profileId、target。该接口直接发布无冲突改动 |
 | quick_browse | bookId、action，可选操作见下文 |
 | list_books | 无 |
 | get_book_index | bookId，按原顺序返回词条编号、单词、章节和原书音标的紧凑索引 |
@@ -61,7 +63,7 @@
 
 `shuffled` 模式仅选择已有学习卡、达到 minIntervalDays 且未斩的词。提供 seed 可复现顺序。答错会更新该词的调度并留下重练标记，随后主模式可安排重练。会话仅保存在内存，重启后需重新开始；学习历史持久化在用户库。
 
-极速过词使用独立接口 `quick_browse`。传入 `resume`、`previous`、`next`、`peek` 或 `restart`。全书顺序跳过已斩词，首尾停留，重开后按词书恢复。返回 `current`、`previous`、`next`、从零开始的 `index`、`total`、`canPrevious`、`canNext`。只有 `peek` 的 `details` 显示释义等完整详情。没有可浏览的词时 current 和 index 为 null。只记位置，不改 FSRS、错题或打卡记录。
+快速刷词使用独立接口 `quick_browse`。传入 `resume`、`previous`、`next`、`peek` 或 `restart`。全书顺序跳过已斩词，首尾停留，重开后按词书恢复。返回 `current`、`previous`、`next`、从零开始的 `index`、`total`、`canPrevious`、`canNext`。只有 `peek` 的 `details` 显示释义等完整详情。没有可浏览的词时 current 和 index 为 null。只记位置，不改 FSRS、错题或打卡记录。
 
 ## 用户与词库
 
@@ -75,26 +77,30 @@
 
 主用户沿用调用方指定的用户数据库，每次启动默认打开该用户。其他用户位于其同级的 `<主库文件名>.profiles/<UUID>.db`，各有独立的词书、助记、标星、排期、设置和同步记录。共享的 `base_lexicon.db` 只读。导入助记只在该用户首次没有助记时写入个人词条，显式清空后再导入也不会恢复。显示释义依次采用个人覆盖、词书释义、内置词典。音标优先使用词书中所选口音的音标，其次为词书未标注口音的音标，再用内置词典补充。用户档案用于数据分开存放，不提供密码登录或磁盘加密。
 
-## 手动增量同步
+## 增量同步
 
-在源设备调用 `list_profiles` 取得当前 UUID。新设备用同一 UUID 调用 `create_profile` 和 `select_profile`，再对同一服务器目录调用 `sync_now`。请使用已存在的专用目录。不同用户建议使用分开授权的服务器目录。连接目标由调用方传递，服务端凭据仅用于当次连接，勿记录请求正文。原生端应在工作线程调用此同步接口，凭据如需记住应由系统凭据管理器保存。
+原生端在工作线程调用 `sync_check`。默认词库在首次确认上传时创建 `lexledger-library-v1.json`，另一台设备选择同一个专用目录即可。凭据由客户端按设备加密保存，日志中请勿记录请求正文。
+
+`startup` 与 `background` 默认为 false。按可同步字段的 SHA-256 比较共同基线和两端更改。仅云端改变时直接合入。手动或启动检查需要上传时返回 `confirm`，同一记录有不同修改时返回 `conflict`。客户端展示本地变更时间和云端提交文件时间。时间只辅助选择。确认时带上原始 target 和 `decision` 对象，其 token 取上次返回值，choice 为 `local` 或 `cloud`。核心重验两端版本，过期选择无法覆盖新进展。取消时不提交选择。
+
+运行中的客户端空闲时约每分钟调用一次，传 `background: true`。只有已校验过的当前生效目录可以自动上传无冲突改动。启动和手动检查仍需确认。Windows 的另一种 target 为 `{"type":"openssh","alias":"my-nas","directory":"/data/lexledger"}`。从 `~/.ssh/config` 和目录内的 Include 文件提取明确的 Host 别名，连接时使用 Windows OpenSSH、已有的主机信任和非交互认证。
 
 ```json
-{"apiVersion":1,"method":"sync_now","params":{"profileId":"3b01c222-87c8-4c22-8a97-0a0bd323ad7a","target":{"type":"webdav","url":"https://dav.example.org/lexledger/","username":"me","password":"<应用密码>"}}}
+{"apiVersion":1,"method":"sync_check","params":{"target":{"type":"webdav","url":"https://dav.example.org/lexledger/","username":"me","password":"<应用密码>"}}}
 ```
 
 WebDAV 使用 Basic 认证，省略协议时默认 HTTPS，禁止自动重定向。HTTP 必须同时使用 http:// 地址和 `allowHttp: true`，会明文传输凭据和数据。服务端需支持 GET、PUT 和拒绝覆盖的 MOVE。建议使用 HTTPS 或 SFTP。
 
 ```json
-{"apiVersion":1,"method":"sync_now","params":{"profileId":"3b01c222-87c8-4c22-8a97-0a0bd323ad7a","target":{"type":"sftp","host":"sftp.example.org","port":22,"directory":"/data/lexledger","username":"me","hostKeySha256":"SHA256:<从可信渠道核对的服务器公钥指纹>","privateKey":"<OpenSSH 私钥正文>","passphrase":"<私钥口令>"}}}
+{"apiVersion":1,"method":"sync_check","params":{"target":{"type":"sftp","host":"sftp.example.org","port":22,"directory":"/data/lexledger","username":"me","hostKeySha256":"SHA256:<从可信渠道核对的服务器公钥指纹>","privateKey":"<OpenSSH 私钥正文>","passphrase":"<私钥口令>"}}}
 ```
 
 SFTP 默认端口为 22。普通私钥省略 passphrase。使用密码时把 privateKey 和 passphrase 都换成 password。必须提供准确的服务器主机密钥 SHA256 指纹。
 
 - 仅同步当前用户。首次同步导入后的词书内容，包括选择保留的 Anki 时间戳。后续按新增词书、助记、个人释义、斩词、分书标星、单词学习状态及速刷断点发送变更。每个发生学习变化的词附带其打卡历史。内置词典、原始导入文件、设备设置、连接资料、实时答题队列和缓存留在本机。
 - 每次有修改才追加一个 gzip 数据包和一个提交索引，先写临时文件再发布，按序拉取，校验后以 SQLite 事务保存。返回 sent、received、sequence、pulled 和压缩包字节数 uploadedBytes、downloadedBytes。文件未做端到端加密，服务器管理者可读。请勿单独删除或改名远端历史文件。
-- 背诵中返回 study_active。不同字段自动合并，同字段两端改动不一致返回 sync_conflict，停止本次同步并保留两端原数据。当前没有冲突选择界面或并行 FSRS 历史合并。建议在换设备前后各同步一次。网络中断可以重试。失败上传可能遗留未被索引引用的文件。
-- 单包压缩后上限 16 MiB，单轮拉取解压总量和单轮提交原始数据各限 64 MiB。尚未做历史压缩整理、后台定时同步和大库分块。
+- 背诵中返回 study_active。不同字段可合并，冲突的 FSRS 历史需要选择要保留的一端。删除本地词书不会删除其他设备的副本。网络中断可以重试，失败上传可能遗留未被索引引用的文件。
+- 单包压缩后上限 16 MiB，单轮拉取解压总量和单轮提交原始数据各限 64 MiB。尚未做历史压缩整理和大库分块。
 
 ## 测试
 

@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 mod data_location;
+mod device_sync;
 use data_location::DataLocation;
 use lexledger_core::service::Request;
 use std::path::PathBuf;
@@ -11,8 +12,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 async fn core_call(app: AppHandle, request: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let db = app.state::<Mutex<DataLocation>>();
-        let mut location = db.lock().map_err(|_| "学习数据暂不可用")?;
-        Ok(location.core.call_json(&request))
+        Ok(lexledger_core::service::Core::shared_json(db.inner(), &request))
     })
     .await
     .map_err(|_| "后台任务失败")?
@@ -127,6 +127,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             core_call,
+            device_sync::protect_sync_target,
+            device_sync::saved_server_call,
             prepare_file,
             data_directory,
             pick_data_directory,

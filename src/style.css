@@ -276,7 +276,6 @@ small,
 .top .right {
   white-space: nowrap;
 }
-.extra-modes,
 .export-options {
   display: flex;
   flex: none;
@@ -331,6 +330,7 @@ small,
   line-height: 1.1;
 }
 .study-mode button span {
+  color: inherit;
   font-size: 12px;
 }
 .study-mode button small {
@@ -360,9 +360,10 @@ small,
 .app:not(.motion) .study-mode-thumb {
   transition: none;
 }
-.extra-modes button {
+.quick-entry {
   color: var(--accent);
   border: 1px solid var(--line);
+  min-height: 42px;
   padding: 9px 12px;
 }
 .settings-options {
@@ -402,7 +403,7 @@ small,
 .speed-strip {
   width: min(1120px, 100%);
   display: grid;
-  grid-template-columns: 1fr 2.3fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.3fr) minmax(0, 1fr);
   align-items: center;
   margin: clamp(16px, 7vh, 90px) 0 28px;
   text-align: center;
@@ -1059,10 +1060,10 @@ footer {
   .top h1 {
     font-size: 18px;
   }
-  .extra-modes button {
+  .quick-entry {
     padding: 9px;
   }
-  .top span {
+  .top > span {
     display: none;
   }
   .app {
@@ -1366,7 +1367,7 @@ html[data-switching] .app .toolbar {
 }
 .app.motion .tabs button:hover:not(:disabled),
 .app.motion .book-tools button:hover:not(:disabled),
-.app.motion .extra-modes button:hover:not(:disabled) {
+.app.motion .quick-entry:hover:not(:disabled) {
   transform: translateY(-1px);
 }
 .app.motion .units button:hover:not(:disabled) {

@@ -10,6 +10,12 @@ export async function desktopCall<T>(method: string, params: object = {}): Promi
   const raw = await invoke<string>('core_call', {
     request: JSON.stringify({ apiVersion: 1, method, params }),
   })
+  const result = readReply<T>(raw)
+  if (/^(answer|correct_answer|end_session|quick_browse|set_.*|toggle_.*|reset_book|delete_book|commit_import|import_book)$/.test(method) && (method !== 'quick_browse' || (params as {action?:string}).action !== 'resume'))
+    window.dispatchEvent(new Event('lexledger-change'))
+  return result
+}
+export function readReply<T>(raw: string): T {
   const reply: Reply<T> = JSON.parse(raw)
   if (reply.apiVersion !== 1) throw Error('学习核心版本不兼容')
   if (!reply.ok) throw Error(reply.error.message)

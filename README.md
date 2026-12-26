@@ -4,11 +4,11 @@
 
 **Windows / Android 预览版 · 独立 Rust 核心 · [PolyForm Noncommercial 1.0.0](LICENSE)**
 
-当前源码的 Windows 与 Android 客户端共用独立 Rust 核心（`crates/lexledger-core`）：词书导入与归一化、词典、SQLite 存储、学习排期、用户档案和同步都由核心负责，界面通过版本化 JSON API 调用，前后端解耦。Windows 与 Android 均支持「正序背诵」与「乱序背诵」两种模式：先选择模式，再开始背诵；乱序只考正序中已毕业（正序排期达到 7 天）的单词，复习进度独立。Windows 还提供独立用户档案与手动同步；Android 原生客户端支持手机与平板，提供词书导入、浏览搜索、背诵卡片/表格、左滑回看改判、改写、星标、斩词、个人档案与手动同步等主要功能。浏览器仍保留仅用于界面开发的预览入口；v0.1.3 是本次 Windows / Android 预览发行版。
+Windows 与 Android 手机、平板共用 [Rust 核心](crates/lexledger-core)。发布版 v0.1.4 提供正序背诵、乱序背诵、快速刷词、实时同步和定时备份。浏览器入口只用于界面开发。
 
 ## 第一次使用
 
-Windows 10/11 x64 用户可从 [GitHub Releases](https://github.com/huabuyu233/LexLedger/releases) 获取 `LexLedger_0.1.3_x64-setup.exe` 安装程序；已有便携版时，双击 `单词簿.exe` 并保留同目录的 `portable.flag`。Android 8.0 及以上 64 位 ARM 手机和平板使用同一个 APK：`LexLedger_0.1.3_android.apk`（正式发布签名，可直接覆盖升级 v0.1.2），无需单独的平板安装包。从仓库获取源码的用户请先按[构建说明](#从源码构建)生成程序。
+Windows 10/11 x64 用户可从 [GitHub Releases](https://github.com/huabuyu233/LexLedger/releases) 获取 `LexLedger_0.1.4_x64-setup.exe` 安装程序；已有便携版时，双击 `单词簿.exe` 并保留同目录的 `portable.flag`。Android 8.0 及以上 64 位 ARM 手机和平板使用同一个 APK：`LexLedger_0.1.4_android.apk`（正式发布签名，可直接覆盖升级 v0.1.3），无需单独的平板安装包。从仓库获取源码的用户请先按[构建说明](#从源码构建)生成程序。
 
 首次打开时书架为空。可以把下面几行粘贴到「粘贴词表」，确认预览后点击「新建词书」。
 
@@ -58,6 +58,8 @@ Windows 与 Android 导入都会统一转成 LexLedger 词书，日常学习无�
 
 词书页提供「正序背诵」与「乱序背诵」两个模式按钮，下方分别显示各自待复习数；先选择模式，再点「开始背诵」进入对应模式。
 
+**快速刷词**按词书顺序跳过已斩词，自动保存位置，不计入打卡或复习排期。Windows 用左右方向键换词、空格展开或收起释义、Esc 退出。Android 向左滑动前进，向右滑动回看，点「查看释义」揭晓。两端都可以从头开始。
+
 - **正序背诵**：按到期词、待回炉词和新词的正序安排学习，推进正序 FSRS 排期。
 - **乱序背诵**：只考正序中已毕业（正序 FSRS 排期达到 7 天及以上）且未斩的单词，顺序随机。乱序拥有独立的排期、打卡与回炉，不影响正序进度。
 - 默认凌晨 4 点换日，可在设置中调整。未作答的词不计入进度。
@@ -89,7 +91,7 @@ Windows 最近六次作答可以点击结果改判；Android 手机可向左滑�
 
 ### Android 客户端
 
-`android/` 是原生 Kotlin + Jetpack Compose 客户端，通过 UniFFI 绑定调用同一 Rust 核心。手机使用单词卡背诵：未揭晓时释义和助记以遮罩隐藏，初始只有「错误 / 正确」两个按钮；选择任一答案后立即揭晓释义和助记并停留在当前词，右侧按钮变为「下一词」，左侧按当前记录显示「错误」或「改对」，可看完解释后改判，再按「下一词」继续；向左滑动可回看本轮已背的单词，回看时左侧按情况显示「改对 / 改错」，右侧固定为「下一词」。改写释义和助记放在已揭晓卡片内。平板横屏使用六列表格，当前学习行高亮并自动滚动跟随；平板竖屏只显示横屏提示，旋转时由 ViewModel 保留当前背诵会话。手机与平板词书页都提供「正序背诵 / 乱序背诵」模式选择及各自待复习数。首次启动可从系统文件选择器导入词书，支持 TXT、CSV、TSV、XLSX、JSON 和 Anki APKG；侧边菜单支持删除当前词书和重学整个词书（清除该书学习进度、排期、打卡、星标和快速浏览断点，保留共享助记、个人释义与已斩状态）。释义、助记、星标、斩词、用户档案与手动同步使用应用私有 SQLite，并与 Windows 共用核心同步协议。
+`android/` 是原生 Kotlin + Jetpack Compose 客户端，通过 UniFFI 绑定调用同一 Rust 核心。手机使用单词卡背诵：未揭晓时释义和助记以遮罩隐藏，初始只有「错误 / 正确」两个按钮；选择任一答案后立即揭晓释义和助记并停留在当前词，右侧按钮变为「下一词」，左侧按当前记录显示「错误」或「改对」，可看完解释后改判，再按「下一词」继续；向左滑动可回看本轮已背的单词，回看时左侧按情况显示「改对 / 改错」，右侧固定为「下一词」。改写释义和助记放在已揭晓卡片内。平板横屏使用六列表格，当前学习行高亮并自动滚动跟随；平板竖屏只显示横屏提示，旋转时由 ViewModel 保留当前背诵会话。手机与平板词书页都提供「正序背诵 / 乱序背诵」模式选择及各自待复习数。首次启动可从系统文件选择器导入词书，支持 TXT、CSV、TSV、XLSX、JSON 和 Anki APKG；侧边菜单支持删除当前词书和重学整个词书（清除该书学习进度、排期、打卡、星标和快速浏览断点，保留共享助记、个人释义与已斩状态）。释义、助记、星标、斩词、用户档案与同步记录使用应用私有 SQLite，并与 Windows 共用核心同步协议。
 
 ## 本地数据与备份
 
@@ -97,7 +99,14 @@ Windows 最近六次作答可以点击结果改判；Android 手机可向左滑�
 
 「学习设置 → 用户档案与同步」可新建或切换档案。主用户使用 `user_data.db`，其他用户位于 `user_data.db.profiles`，备份时需一并复制。每次启动默认进入主用户。所有档案共用只读的 `base_lexicon.db`。本地档案仅用于分开管理数据，不带访问密码。
 
-配对时在第二台设备创建档案，填写源设备档案编号并切换。两端选用同一个已存在的 WebDAV 或 SFTP 目录，在换设备前后分别手动同步。建议使用 HTTPS 或 SFTP。服务器可读取同步内容，密码和私钥不写入用户数据库。发生同字段冲突时本轮停止，双方内容保留。详见[同步协议及限制](crates/lexledger-core/README.md#手动增量同步)。
+### 云同步
+
+请尽量一次只在一台设备上学习，换设备前先同步。先在设置中添加并命名文件服务器，再选择用途。添加连接不会自动开启同步。
+
+- WebDAV 填服务根地址和相对目录。SFTP 使用绝对路径，Windows 也可选择本机 SSH 配置。目录可浏览、新建或粘贴。留空默认在 WebDAV 服务根目录或 SFTP 登录主目录下使用 `单词簿/同步` 和 `单词簿/备份`。
+- 实时同步只选一台服务器，所有词书共用。启动检查时上传前确认。运行中本机改动稍后自动上传，约每 30 秒检查云端。背诵时推迟接收，遇到冲突时可以选择保留本地、云端或暂不同步。
+- 定时备份可选多个服务器。各自保存完整的 SQLite 压缩副本（.db.gz），仅清理本机登记的过期备份。可解压为数据库后离线核验。应用下次运行时补做已到期的备份。
+- Windows 使用 DPAPI，Android 使用 Android Keystore 加密保存连接。服务端可读取同步内容。应用退出或被系统挂起时不会定时同步。详见[同步协议及限制](crates/lexledger-core/README.md#增量同步)。
 
 | 运行方式 | 存储位置 |
 | --- | --- |
@@ -128,7 +137,7 @@ pwsh -NoProfile -File ./dev.ps1 installer
 pwsh -NoProfile -File ./dev.ps1 release
 ```
 
-安装包输出为 `release/LexLedger_0.1.3_x64-setup.exe`（NSIS）。便携版输出为 `release/单词簿.exe`，保留已有的 `release/data/`。构建便携版前请关闭正在运行的同路径程序。安装程序按当前 Windows 用户安装，支持选择安装目录。
+安装包输出为 `release/LexLedger_0.1.4_x64-setup.exe`（NSIS）。便携版输出为 `release/单词簿.exe`，保留已有的 `release/data/`。构建便携版前请关闭正在运行的同路径程序。安装程序按当前 Windows 用户安装，支持选择安装目录。
 
 Android 客户端在 `android/`，使用 Android Studio 或 Gradle 构建；需要先生成 UniFFI Kotlin 绑定与 `arm64-v8a`、`x86_64` 两个 ABI 的 `liblexledger_bindings.so`，分别放入 `.local/android/generated` 和 `.local/android/jniLibs`。最低 API 26，仅包含 64 位 ABI。发布包需要签名证书；Gradle 从环境变量 `LEXLEDGER_KEYSTORE_PATH`、`LEXLEDGER_KEY_ALIAS`、`LEXLEDGER_KEYSTORE_PASSWORD`、`LEXLEDGER_KEY_PASSWORD` 读取发布签名配置，证书和密码不提交到仓库。未配置发布签名时生成的是调试签名或未签名包，不应作为正式发布包分发。
 
@@ -142,13 +151,13 @@ Android 客户端在 `android/`，使用 Android Studio 或 Gradle 构建；需�
 pwsh -NoProfile -File ./dev.ps1 test
 pwsh -NoProfile -File ./dev.ps1 cargo test --manifest-path crates/lexledger-core/Cargo.toml --locked
 pwsh -NoProfile -File ./dev.ps1 cargo test --manifest-path src-tauri/Cargo.toml --locked
-# 以下两项需要先完成 release 构建
+# 前两项需先构建 dist，桌面测试需便携版或设置 LEXLEDGER_TEST_EXE
 pwsh -NoProfile -File ./dev.ps1 node scripts/ui-smoke.mjs
 pwsh -NoProfile -File ./dev.ps1 node scripts/study-smoke.mjs
 pwsh -NoProfile -File ./dev.ps1 node scripts/desktop-smoke.mjs
 ```
 
-桌面测试在 `.local/` 生成独立副本，通过临时本机调试端口验证窗口关闭和重启后的数据。可选的 `python -B scripts/audit-lexicons.py` 用于只读检查离线词库。
+临时文件与验收截图放入 `.local/tmp/`，本机交接文档统一放入 `.local/handoff/`。桌面测试在 `.local/tmp/` 生成独立副本，通过临时本机调试端口验证窗口关闭和重启后的数据。可选的 `python -B scripts/audit-lexicons.py` 用于只读检查离线词库。
 
 ### 代码结构
 

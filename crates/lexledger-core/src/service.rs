@@ -16,6 +16,11 @@ use std::{
     path::Path,
 };
 use uuid::Uuid;
+#[path = "cloud.rs"]
+mod cloud;
+#[cfg(windows)]
+#[path = "openssh.rs"]
+mod openssh;
 #[path = "profiles.rs"]
 mod profiles;
 #[path = "quick.rs"]
@@ -118,6 +123,8 @@ pub enum Request {
         draft_id: Uuid,
     },
     ListProfiles {},
+    #[cfg(windows)]
+    ListSshHosts {},
     CreateProfile {
         name: String,
         profile_id: Option<Uuid>,
@@ -128,6 +135,32 @@ pub enum Request {
     SyncNow {
         target: remote::Target,
         profile_id: Uuid,
+    },
+    RemoteDirectory {
+        target: remote::Target,
+        #[serde(default)]
+        path: String,
+        create: Option<String>,
+    },
+    CloudBackup {
+        target: remote::Target,
+        #[serde(default)]
+        directory: String,
+        interval_hours: u32,
+        keep: usize,
+        #[serde(default)]
+        force: bool,
+    },
+    SyncCheck {
+        target: remote::Target,
+        directory: Option<String>,
+        #[serde(default)]
+        defer_incoming: bool,
+        decision: Option<sync::Decision>,
+        #[serde(default)]
+        startup: bool,
+        #[serde(default)]
+        background: bool,
     },
     QuickBrowse {
         book_id: String,
@@ -289,6 +322,7 @@ struct Answer {
     log: Log,
     initial_ok: bool,
     before: Option<Value>,
+    graduated_before: Option<i64>,
     locked: bool,
 }
 struct Session {
@@ -317,6 +351,7 @@ pub struct Core {
     store: Store,
     lexicon: Lexicon,
     data: Snapshot,
+    quick_index: Option<quick::QuickIndex>,
     session: Option<Session>,
 }
 
@@ -343,19 +378,29 @@ impl Core {
             store,
             lexicon,
             data,
+            quick_index: None,
             session: None,
         })
     }
 
     /// Same request envelope and result/error semantics for Tauri, Kotlin and Swift.
     pub fn call_json(&mut self, request: &str) -> String {
+        Self::dispatch_json(self, request)
+    }
+
+    /// Both native bridges release the application lock for remote I/O.
+    pub fn shared_json<T: AsMut<Core> + Send>(db: &std::sync::Mutex<T>, request: &str) -> String {
+        Self::dispatch_json(&mut &*db, request)
+    }
+
+    fn dispatch_json(db: &mut impl Access, request: &str) -> String {
         let result = serde_json::from_str::<WireRequest>(request)
             .map_err(|_| error("invalid_request", "请求格式或参数不正确"))
             .and_then(|wire| {
                 if wire.api_version != API_VERSION {
                     return Err(error("unsupported_version", "Unsupported API version"));
                 }
-                self.call(wire.request)
+                Self::dispatch(db, wire.request)
             });
         match result {
             Ok(value) => json!({"apiVersion":API_VERSION,"ok":true,"result":value}).to_string(),
@@ -364,6 +409,54 @@ impl Core {
     }
 
     pub fn call(&mut self, request: Request) -> Result<Value> {
+        Self::dispatch(self, request)
+    }
+    fn dispatch(db: &mut impl Access, request: Request) -> Result<Value> {
+        match request {
+            Request::SyncNow { target, profile_id } => sync::run(
+                db,
+                target,
+                Some(profile_id),
+                None,
+                sync::Mode::Legacy,
+                false,
+            ),
+            Request::SyncCheck {
+                target,
+                directory,
+                decision,
+                startup,
+                background,
+                defer_incoming,
+            } => sync::run(
+                db,
+                target,
+                None,
+                directory,
+                sync::Mode::Review {
+                    decision,
+                    startup,
+                    background,
+                },
+                defer_incoming,
+            ),
+            Request::RemoteDirectory {
+                target,
+                path,
+                create,
+            } => cloud::browse(target, path, create),
+            Request::CloudBackup {
+                target,
+                directory,
+                interval_hours,
+                keep,
+                force,
+            } => cloud::backup(db, target, directory, interval_hours, keep, force),
+            local => db.with(|core| core.local(local)),
+        }
+    }
+
+    fn local(&mut self, request: Request) -> Result<Value> {
         match request {
             Request::DeleteBook { book_id } => self.delete_book(&book_id),
             Request::ResetBook { book_id } => self.reset_book(&book_id),
@@ -432,9 +525,14 @@ impl Core {
                 Ok(json!({}))
             }
             Request::ListProfiles {} => self.list_profiles(),
+            #[cfg(windows)]
+            Request::ListSshHosts {} => Ok(json!({"hosts": openssh::hosts()})),
             Request::CreateProfile { name, profile_id } => self.create_profile(name, profile_id),
             Request::SelectProfile { profile_id } => self.select_profile(profile_id),
-            Request::SyncNow { target, profile_id } => self.sync_now(target, profile_id),
+            Request::SyncNow { .. }
+            | Request::SyncCheck { .. }
+            | Request::RemoteDirectory { .. }
+            | Request::CloudBackup { .. } => unreachable!("dispatched separately"),
             Request::QuickBrowse { book_id, action } => self.quick_browse(&book_id, &action),
             Request::ListBooks {} => {
                 Ok(json!({"revision":self.data.revision,"books":self.book_summaries()}))
@@ -499,17 +597,15 @@ impl Core {
             } => {
                 let book = self.book(&book_id)?;
                 let plan = self.plan(book, now_ms, timezone_offset_minutes)?;
-                Ok(
-                    json!({
-                        "due": plan.due.len(),
-                        "fresh": plan.fresh.len(),
-                        "practice": plan.practice.len(),
-                        "graduated": plan.graduated,
-                        "shuffledDue": plan.shuffled_due.len(),
-                        "shuffledPractice": plan.shuffled_practice.len(),
-                        "shuffledNew": plan.shuffled_new.len()
-                    }),
-                )
+                Ok(json!({
+                    "due": plan.due.len(),
+                    "fresh": plan.fresh.len(),
+                    "practice": plan.practice.len(),
+                    "graduated": plan.graduated,
+                    "shuffledDue": plan.shuffled_due.len(),
+                    "shuffledPractice": plan.shuffled_practice.len(),
+                    "shuffledNew": plan.shuffled_new.len()
+                }))
             }
             Request::StartSession {
                 book_id,
@@ -1048,11 +1144,16 @@ impl Core {
         let offset = self.data.prefs.timezone_offset_minutes.unwrap_or(offset);
         let today = study_day(at, offset, self.data.prefs.hour);
         let mut plan = Plan::default();
+        let empty = Progress::default();
         for (i, w) in book.words.iter().enumerate() {
-            if self.personal(&w.key).cut {
+            if self.data.personal.get(&w.key).is_some_and(|p| p.cut) {
                 continue;
             }
-            let p = self.progress(&book.id, &w.key);
+            let p = self
+                .data
+                .progress
+                .get(&(book.id.clone(), w.key.clone()))
+                .unwrap_or(&empty);
             if let Some(card) = &p.card {
                 let due = due_ms(card).map_err(|e| error("invalid_card", e))?;
                 if study_day(due, offset, self.data.prefs.hour) <= today {
@@ -1063,7 +1164,7 @@ impl Core {
             } else {
                 plan.fresh.push(i);
             }
-            if is_graduated(&p) {
+            if is_graduated(p) {
                 plan.graduated += 1;
                 if let Some(card) = &p.shuffled_card {
                     let due = due_ms(card).map_err(|e| error("invalid_card", e))?;
@@ -1107,7 +1208,11 @@ impl Core {
                 .shuffled_due
                 .into_iter()
                 .map(|i| Task::new(i, false))
-                .chain(plan.shuffled_practice.into_iter().map(|i| Task::new(i, true)))
+                .chain(
+                    plan.shuffled_practice
+                        .into_iter()
+                        .map(|i| Task::new(i, true)),
+                )
                 .chain(plan.shuffled_new.into_iter().map(|i| Task::new(i, false)))
                 .collect();
             let mut rng = StdRng::seed_from_u64(seed.unwrap_or_else(rand::random));
@@ -1188,6 +1293,7 @@ impl Core {
         let mode = s.mode;
         let key = self.book(&book_id)?.words[task.index].key.clone();
         let mut p = self.progress(&book_id, &key);
+        let graduated_before = p.graduated_at;
         let before = if mode == StudyMode::Shuffled {
             p.shuffled_card.clone()
         } else {
@@ -1217,8 +1323,8 @@ impl Core {
             p.history.push(log.clone());
             p.retry = None;
             if !task.practice {
-                let card = schedule(before.as_ref(), at, ok)
-                    .map_err(|e| error("schedule_error", e))?;
+                let card =
+                    schedule(before.as_ref(), at, ok).map_err(|e| error("schedule_error", e))?;
                 if card_scheduled_days(Some(&card)) >= GRADUATION_INTERVAL_DAYS
                     && p.graduated_at.is_none()
                 {
@@ -1249,6 +1355,7 @@ impl Core {
             log,
             initial_ok: ok,
             before,
+            graduated_before,
             locked: false,
         });
         Ok(self.summary(self.session.as_ref().unwrap()))
@@ -1301,6 +1408,8 @@ impl Core {
             if !a.task.practice {
                 let card = schedule(a.before.as_ref(), a.log.at, ok)
                     .map_err(|e| error("schedule_error", e))?;
+                // Re-evaluate the original answer, including its first graduation.
+                p.graduated_at = a.graduated_before;
                 if card_scheduled_days(Some(&card)) >= GRADUATION_INTERVAL_DAYS
                     && p.graduated_at.is_none()
                 {
@@ -1336,7 +1445,6 @@ impl Core {
         s.past[index].log.ok = ok;
         Ok(self.summary(self.session.as_ref().unwrap()))
     }
-
 }
 
 /// A word graduates from ordered study (毕业单词) once its ordered FSRS card
@@ -1384,4 +1492,25 @@ fn study_day(at: i64, offset: i32, hour: u8) -> i64 {
     at.saturating_add(offset as i64 * 60_000)
         .saturating_sub(hour as i64 * 3_600_000)
         .div_euclid(86_400_000)
+}
+trait Access: Send {
+    fn with<T>(&mut self, op: impl FnOnce(&mut Core) -> Result<T>) -> Result<T>;
+}
+impl Access for Core {
+    fn with<T>(&mut self, op: impl FnOnce(&mut Core) -> Result<T>) -> Result<T> {
+        op(self)
+    }
+}
+impl AsMut<Core> for Core {
+    fn as_mut(&mut self) -> &mut Self {
+        self
+    }
+}
+impl<D: AsMut<Core> + Send> Access for &std::sync::Mutex<D> {
+    fn with<T>(&mut self, op: impl FnOnce(&mut Core) -> Result<T>) -> Result<T> {
+        let mut guard = self
+            .lock()
+            .map_err(|_| storage("本机词库暂不可用".into()))?;
+        op(guard.as_mut())
+    }
 }

@@ -21,7 +21,13 @@ ruzstd = "0.9.1"
 scraper = "0.24"
 tempfile = "3"
 sha2 = "0.11"
+quick-xml = { version = "0.38", features = ["serialize"] }
+percent-encoding = "2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 tokio = { version = "1", features = ["rt", "net", "time", "io-util"] }
 russh = { version = "0.67", default-features = false, features = ["ring", "key-rsa", "key-encryption", "key-ecdsa", "cipher-aes-ctr", "cipher-aes-gcm", "kex-ecdh"] }
 russh-sftp = "4"
+
+[target.'cfg(windows)'.dependencies]
+tokio = { version = "1", features = ["process"] }
+glob = "0.3"
