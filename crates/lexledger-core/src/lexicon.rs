@@ -115,6 +115,25 @@ impl Lexicon {
         Self::open(path)
     }
 
+    /// Distinct, case-sensitive keys from all bundled sources for offline index builders.
+    pub fn headwords(&self) -> Result<Vec<String>, String> {
+        let mut stmt = self.connection.prepare(
+            "SELECT key FROM phonetics UNION SELECT title FROM wiktionary UNION SELECT key FROM starter"
+        ).map_err(error)?;
+        let rows = stmt.query_map([], |row| row.get(0)).map_err(error)?;
+        rows.collect::<Result<_, _>>().map_err(error)
+    }
+
+    pub(crate) fn contains_exact(&self, word: &str) -> rusqlite::Result<bool> {
+        self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM phonetics WHERE key=?1)
+                 OR EXISTS(SELECT 1 FROM wiktionary WHERE title=?1)
+                 OR EXISTS(SELECT 1 FROM starter WHERE key=?1)",
+            [word],
+            |r| r.get(0),
+        )
+    }
+
     pub fn lookup(&self, word: &str) -> Result<Lookup, String> {
         let key = lookup_key(word);
         let lower = key.to_lowercase();
@@ -191,7 +210,7 @@ fn choose_reading(ipa: &str, source: &str, wiki: &str) -> Option<Reading> {
 }
 
 /// Alias notation from imported study books does not change the user's global word key.
-fn lookup_key(word: &str) -> String {
+pub(crate) fn lookup_key(word: &str) -> String {
     let normalized = word
         .nfc()
         .collect::<String>()

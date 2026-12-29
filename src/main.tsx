@@ -4,6 +4,7 @@ import { DataDirectorySettings } from './DataDirectorySettings'
 import { ProfileSyncSettings } from './ProfileSyncSettings'
 import { DeviceSync, backupsDue, checkInBackground, hasDeviceConnection, type SyncRequest } from './DeviceSync'
 import { QuickBrowse } from './QuickBrowse'
+import { usePronunciation } from './pronunciation'
 import { createRoot } from 'react-dom/client'
 import {
   useLayoutEffect,
@@ -43,7 +44,6 @@ import {
   ClipboardList,
   Download,
   Trash2,
-  Zap,
 } from 'lucide-react'
 import {
   db,
@@ -358,6 +358,7 @@ const Row = memo(function Row({
   ok,
   revision,
   answerIndex,
+  onSpeak,
 }: {
   w: Word
   i: number
@@ -366,6 +367,7 @@ const Row = memo(function Row({
   ok?: boolean
   revision: string
   answerIndex?: number
+  onSpeak?: () => void
 }) {
   const d = db.details(w),
     mask = mode === 'active' || mode === 'hidden',
@@ -374,7 +376,7 @@ const Row = memo(function Row({
     <div className={'row ' + mode + (d.cut ? ' cut' : '')} role="row" data-word={w.word}>
       <span className="num">{i + 1}</span>
       <div className="term">
-        <strong>{w.word}</strong>
+        <strong onClick={onSpeak} title={onSpeak && '播放发音'}>{w.word}</strong>
         {d.selected && (
           <small title={sources[d.selected.source] + ' · ' + d.selected.ipa}>
             <span className="ipa-label">{d.label}</span> {d.phonetic}
@@ -576,6 +578,10 @@ function Study({
     book = db.book!,
     q = s.queue[0]
   const word = q && book.words[q.index]
+  const replayPronunciation = usePronunciation(
+    word && native ? native.pronunciationTarget(word) : undefined,
+    s.past.length,
+  )
   const view = useStudyWindow(animated, jump)
   const cursor = s.past.length
   const shuffled = native?.session?.mode === 'shuffled'
@@ -726,6 +732,7 @@ function Study({
                   revision={rowState(w)}
                   ok={answer?.ok}
                   answerIndex={answer && !answer.locked && pos >= cursor - 6 ? pos : undefined}
+                  onSpeak={q && pos === cursor ? replayPronunciation : undefined}
                   show={show}
                 />
               </div>
@@ -764,7 +771,39 @@ function Head() {
     </div>
   )
 }
+type Appearance = 'system' | 'light' | 'dark'
+const appearanceKey = 'lexledger.appearance'
+
+function useAppearance() {
+  const [mode, setMode] = useState<Appearance>(() => {
+    try {
+      const saved = localStorage.getItem(appearanceKey)
+      if (saved === 'light' || saved === 'dark' || saved === 'system') return saved
+    } catch { /* Storage may be disabled in file previews. */ }
+    return db.dark ? 'dark' : 'system'
+  })
+  const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
+  useEffect(() => {
+    const media = matchMedia('(prefers-color-scheme: dark)')
+    const refresh = () => setSystemDark(media.matches)
+    refresh()
+    media.addEventListener('change', refresh)
+    return () => media.removeEventListener('change', refresh)
+  }, [])
+  const dark = mode === 'system' ? systemDark : mode === 'dark'
+  useEffect(() => {
+    document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+  }, [dark])
+  function select(value: Appearance) {
+    setMode(value)
+    try { localStorage.setItem(appearanceKey, value) } catch { /* Keep the in-memory selection. */ }
+    if (value !== 'system') void db.preferences(db.hour, value === 'dark')
+  }
+  return { mode, dark, select }
+}
+
 function App() {
+  const appearance = useAppearance()
   const [sync, setSync] = useState<SyncRequest | null>(() =>
     desktop && hasDeviceConnection() ? { startup: true } : null,
   )
@@ -787,7 +826,7 @@ function App() {
     [browseFold, setBrowseFold] = useState(false),
     [studyFold, setStudyFold] = useState(true),
     [jump, setJump] = useState<{ unit: string } | null>(null),
-    [studyMode, setStudyMode] = useState<'main' | 'shuffled'>('main')
+    [studyMode, setStudyMode] = useState<'main' | 'shuffled' | 'quick'>('main')
   const studying = !!db.session
   const [review, setReview] = useState<SyncRequest['review']>()
   useEffect(() => {
@@ -997,7 +1036,7 @@ function App() {
     <div
       className={
         'app' +
-        (db.dark ? ' dark' : '') +
+        (appearance.dark ? ' dark' : '') +
         (fold ? ' fold' : '') +
         (animated ? ' motion' : '') +
         (studying ? ' studying' : '')
@@ -1085,12 +1124,13 @@ function App() {
           </button>
           <button
             className="theme-toggle"
-            title="切换主题"
+            title={appearance.dark ? '切换至浅色' : '切换至深色'}
             aria-label="切换主题"
-            onClick={() => db.preferences(db.hour, !db.dark)}
+            aria-pressed={appearance.dark}
+            onClick={() => appearance.select(appearance.dark ? 'light' : 'dark')}
           >
-            <span className="theme-icon" key={db.dark ? 'sun' : 'moon'}>
-              {db.dark ? <Sun /> : <Moon />}
+            <span className="theme-icon" key={appearance.dark ? 'sun' : 'moon'}>
+              {appearance.dark ? <Sun /> : <Moon />}
             </span>
           </button>
         </div>
@@ -1155,12 +1195,6 @@ function App() {
                 </button>
               ) : (
                 <>
-                  {desktop && (
-                    <button className="quick-entry" type="button" onClick={openQuickBrowse}>
-                      <Zap />
-                      快速刷词
-                    </button>
-                  )}
                   <div
                     className="study-mode"
                     data-mode={studyMode}
@@ -1184,12 +1218,23 @@ function App() {
                       <span>乱序背诵</span>
                       <small>{summary.shuffledDue + summary.shuffledPractice} 待复习</small>
                     </button>
+                    {desktop && (
+                      <button
+                        type="button"
+                        aria-pressed={studyMode === 'quick'}
+                        onClick={() => setStudyMode('quick')}
+                      >
+                        <span>快速刷词</span>
+                        <small>不计复习</small>
+                      </button>
+                    )}
                   </div>
                   <button
                     className="primary mode-switch"
                     key="start"
                     disabled={studyMode === 'shuffled' && shuffledAvailable === 0}
                     onClick={() => {
+                      if (studyMode === 'quick') return void openQuickBrowse()
                       setJump(null)
                       setStudyFold(true)
                       changeMode(true, animated, studyMode)
@@ -1328,6 +1373,15 @@ function App() {
                 <option value="on">开启</option>
                 <option value="system">跟随系统</option>
                 <option value="off">关闭</option>
+              </select>
+            </label>
+            <label className="accent-selector">
+              外观
+              <select aria-label="外观" value={appearance.mode}
+                onChange={(e) => appearance.select(e.target.value as Appearance)}>
+                <option value="system">跟随系统</option>
+                <option value="light">浅色</option>
+                <option value="dark">深色</option>
               </select>
             </label>
             <label className="accent-selector">

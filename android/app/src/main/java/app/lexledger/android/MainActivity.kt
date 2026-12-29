@@ -34,7 +34,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.luminance
+import androidx.core.view.WindowCompat
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -70,6 +72,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             LexLedgerTheme {
+                val dark = LedgerPaper.luminance() < 0.5f
+                SideEffect {
+                    val bars = WindowCompat.getInsetsController(window, window.decorView)
+                    bars.isAppearanceLightStatusBars = !dark
+                    bars.isAppearanceLightNavigationBars = !dark
+                }
                 LexLedgerRoot()
             }
         }
@@ -162,7 +170,7 @@ private fun LexLedgerRoot(vm: LedgerViewModel = viewModel()) {
     }
 
     if (isTablet && !isLandscape) {
-        Surface(modifier = Modifier.fillMaxSize().background(Color.White)) {
+        Surface(modifier = Modifier.fillMaxSize().background(LedgerPaper)) {
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 TabletRotateScreen()
             }
@@ -170,17 +178,17 @@ private fun LexLedgerRoot(vm: LedgerViewModel = viewModel()) {
         return
     }
 
-    Surface(modifier = Modifier.fillMaxSize().background(Color.White)) {
+    Surface(modifier = Modifier.fillMaxSize().background(LedgerPaper)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.White)
+                .background(LedgerPaper)
                 .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
             when {
                 state.loading && state.books.isEmpty() -> {
                     Column(
-                        modifier = Modifier.fillMaxSize().background(Color.White),
+                        modifier = Modifier.fillMaxSize().background(LedgerPaper),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
@@ -198,7 +206,7 @@ private fun LexLedgerRoot(vm: LedgerViewModel = viewModel()) {
                 }
                 state.fatalError != null -> {
                     Column(
-                        modifier = Modifier.fillMaxSize().background(Color.White).padding(30.dp),
+                        modifier = Modifier.fillMaxSize().background(LedgerPaper).padding(30.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {

@@ -173,8 +173,22 @@ console.log('PASS desktop restart, SQLite persistence and data directory migrati
 await run(async (page) => {
   assert.ok(existsSync(resolve(dir, 'data', 'base_lexicon.db')))
   const click = (text) => page.getByText(text, { exact: true }).first().click()
+  const modes = page.getByRole('group', { name: '选择背诵模式' })
+  const start = page.getByRole('button', { name: '开始背诵' })
+  const selectMode = async (name) => {
+    await modes.getByRole('button', { name }).click()
+    assert.equal(await modes.getByRole('button', { pressed: true }).getByText(name).isVisible(), true)
+    assert.equal(await start.isVisible(), true)
+  }
   await page.getByLabel('bank助记').waitFor()
-  await click('快速刷词')
+  assert.equal(await modes.getByRole('button').count(), 3)
+  await selectMode('乱序背诵')
+  // A single successful answer does not meet the seven-day threshold.
+  assert.equal(await start.isDisabled(), true)
+  await selectMode('快速刷词')
+  assert.equal(await start.isEnabled(), true)
+  await page.getByLabel('bank助记').waitFor()
+  await start.click()
   await page.locator('.speed-strip strong', { hasText: 'bank' }).waitFor()
   await page.keyboard.press('Space')
   await page.locator('.speed-answer', { hasText: '跨进程持久化' }).waitFor()
@@ -185,15 +199,14 @@ await run(async (page) => {
   await page.locator('.speed-strip strong', { hasText: 'other' }).waitFor()
   await page.screenshot({ path: resolve(dir, 'windows-quick.png') })
   await page.keyboard.press('Escape')
-  await click('快速刷词')
+  await modes.getByRole('button', { name: '快速刷词', pressed: true }).waitFor()
+  await start.click()
   await page.locator('.speed-strip strong', { hasText: 'other' }).waitFor()
   await click('从头开始')
   await page.locator('.speed-strip strong', { hasText: 'bank' }).waitFor()
   await page.keyboard.press('Escape')
-  await click('乱序背诵')
-  // A single successful answer does not meet the seven-day threshold.
-  assert.equal(await page.getByText('开始背诵').isDisabled(), true)
-  await click('正序背诵')
+  await selectMode('正序背诵')
+  assert.equal(await start.isEnabled(), true)
   await page.getByLabel('bank助记').waitFor()
   await page.locator('.read[data-word=bank]').getByTitle('标星', { exact: true }).click()
   await page.locator('.read[data-word=bank]').getByTitle('取消标星').waitFor()
@@ -222,6 +235,30 @@ await run(async (page) => {
   await page.getByLabel('water释义').waitFor()
   assert.equal(await page.getByLabel('water释义').inputValue(), '水、水域')
   await page.screenshot({ path: resolve(dir, 'windows-browse.png') })
+
+  // Advance only this WebView's clock to make water eligible for its first shuffled session.
+  for (let round = 0; round < 4; round++) {
+    await page.clock.setFixedTime(new Date(Date.now() - (3 - round) * 14 * 86_400_000))
+    await selectMode('正序背诵')
+    await start.click()
+    await page.locator('.active[data-word=water]').getByRole('button', { name: /记得/ }).click()
+    await page.locator('.answer[data-word=water]').waitFor()
+    await page.getByRole('button', { name: /退出背诵/ }).click()
+    await selectMode('乱序背诵')
+    if (await start.isEnabled()) break
+  }
+  assert.equal(await start.isEnabled(), true)
+  await start.click()
+  await page.locator('.study-toolbar strong', { hasText: '乱序背诵' }).waitFor()
+  await page.locator('.active[data-word=water]').waitFor()
+  await page.getByRole('button', { name: /退出背诵/ }).click()
+  await start.waitFor()
+})
+console.log('PASS native import, ordered and shuffled study, quick resume and filters')
+if (process.env.LEXLEDGER_MODES_ONLY === '1') process.exit(0)
+
+await run(async (page) => {
+  const click = (text) => page.getByText(text, { exact: true }).first().click()
   await click('学习设置')
   await page.locator('summary', { hasText: '云同步' }).click()
   await page.getByLabel('WebDAV 专用目录地址').fill('http://127.0.0.1:1/dav')
@@ -244,7 +281,7 @@ await run(async (page) => {
   await Promise.all([page.waitForEvent('load'), click('确认切换')])
   await page.getByLabel('water释义').waitFor()
 })
-console.log('PASS native import, quick resume, shuffle, filters, profiles and sync settings')
+console.log('PASS profiles and sync settings')
 
 // A private, in-memory DAV directory. Never use a developer's actual credentials.
 const files = new Map()

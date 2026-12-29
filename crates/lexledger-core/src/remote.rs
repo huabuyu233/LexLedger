@@ -13,7 +13,7 @@ mod directories;
 pub(crate) use directories::Location;
 
 pub(super) const MAX_PACK: usize = 16 * 1024 * 1024;
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone, PartialEq, Eq)]
 #[serde(
     tag = "type",
     rename_all = "lowercase",
@@ -112,6 +112,7 @@ pub(super) enum SshConnection {
     OpenSsh(tokio::process::Child),
 }
 
+#[derive(Clone)]
 pub(super) enum Remote {
     Dav {
         client: Client,
@@ -120,30 +121,69 @@ pub(super) enum Remote {
         password: String,
     },
     Ssh {
-        connection: SshConnection,
-        files: SftpSession,
+        connection: Arc<SshConnection>,
+        files: Arc<SftpSession>,
         dir: String,
     },
 }
 impl Target {
     pub(super) async fn connect(self, location: Location<'_>) -> Result<(String, Remote)> {
-        match self {
+        let raw = self.open().await?;
+        self.folder(raw, location).await
+    }
+
+    async fn folder(&self, mut remote: Remote, location: Location<'_>) -> Result<(String, Remote)> {
+        let id = match (self, &mut remote) {
+            (
+                Self::Webdav { .. },
+                Remote::Dav {
+                    client,
+                    root,
+                    user,
+                    password,
+                },
+            ) => {
+                *root = location
+                    .dav_dir(client, root.clone(), user, password)
+                    .await?;
+                stable_id("webdav", &json!([root.as_str(), user]).to_string())
+            }
+            (
+                Self::Sftp {
+                    host,
+                    port,
+                    username,
+                    directory,
+                    ..
+                },
+                Remote::Ssh { files, dir, .. },
+            ) => {
+                *dir = location.ssh_dir(files, directory).await?;
+                stable_id("sftp", &json!([host, port, dir, username]).to_string())
+            }
+            #[cfg(windows)]
+            (Self::OpenSsh { alias, directory }, Remote::Ssh { files, dir, .. }) => {
+                *dir = location.ssh_dir(files, directory).await?;
+                stable_id("openssh", &json!([alias, dir]).to_string())
+            }
+            _ => return Err(bad_target()),
+        };
+        Ok((id, remote))
+    }
+
+    async fn open(&self) -> Result<Remote> {
+        match self.clone() {
             #[cfg(windows)]
             Target::OpenSsh { alias, directory } => {
                 if directory.is_empty() || directory.contains('\0') {
                     return Err(bad_target());
                 }
                 let (child, files) = openssh::connect(&alias).await?;
-                let dir = location.ssh_dir(&files, &directory).await?;
-                let id = stable_id("openssh", &json!([alias, dir]).to_string());
-                Ok((
-                    id,
-                    Remote::Ssh {
-                        connection: SshConnection::OpenSsh(child),
-                        files,
-                        dir,
-                    },
-                ))
+                Ok(Remote::Ssh {
+                    connection: Arc::new(SshConnection::OpenSsh(child)),
+                    files: Arc::new(files),
+                    dir: directory,
+                })
             }
             Target::Webdav {
                 url,
@@ -160,19 +200,12 @@ impl Target {
                     .timeout(Duration::from_secs(45))
                     .build()
                     .map_err(network)?;
-                let root = location
-                    .dav_dir(&client, root, &username, &password)
-                    .await?;
-                let id = stable_id("webdav", &json!([root.as_str(), username]).to_string());
-                Ok((
-                    id,
-                    Remote::Dav {
-                        client,
-                        root,
-                        user: username,
-                        password,
-                    },
-                ))
+                Ok(Remote::Dav {
+                    client,
+                    root,
+                    user: username,
+                    password,
+                })
             }
             Target::Sftp {
                 host,
@@ -238,18 +271,69 @@ impl Target {
                 let ch = conn.channel_open_session().await.map_err(network)?;
                 ch.request_subsystem(true, "sftp").await.map_err(network)?;
                 let files = SftpSession::new(ch.into_stream()).await.map_err(network)?;
-                let dir = location.ssh_dir(&files, &directory).await?;
-                let id = stable_id("sftp", &json!([host, port, dir, username]).to_string());
-                Ok((
-                    id,
-                    Remote::Ssh {
-                        connection: SshConnection::Direct(conn),
-                        files,
-                        dir,
-                    },
-                ))
+                Ok(Remote::Ssh {
+                    connection: Arc::new(SshConnection::Direct(conn)),
+                    files: Arc::new(files),
+                    dir: directory,
+                })
             }
         }
+    }
+}
+
+// Retain only two server transports per open Core (sync and pronunciation).
+// Directory resolution happens on a clone. No I/O is done under the pool lock.
+type Entry = (Target, Remote, std::time::Instant);
+#[derive(Clone, Default)]
+pub(super) struct Pool(Arc<std::sync::Mutex<Vec<Entry>>>);
+
+impl Pool {
+    pub(super) async fn connect(
+        &self,
+        target: &Target,
+        location: Location<'_>,
+    ) -> Result<(String, Remote)> {
+        const IDLE: Duration = Duration::from_secs(35);
+        let now = std::time::Instant::now();
+        let cached = {
+            let mut entries = self.0.lock().unwrap();
+            entries.retain(|e| e.2.elapsed() < IDLE);
+            entries.iter_mut().find(|e| &e.0 == target).map(|e| {
+                e.2 = now;
+                e.1.clone()
+            })
+        };
+        let transport = if let Some(raw) = cached {
+            raw
+        } else {
+            let raw = target.open().await?;
+            let mut entries = self.0.lock().unwrap();
+            entries.retain(|e| &e.0 != target);
+            if entries.len() >= 2 {
+                entries.sort_by_key(|e| e.2);
+                entries.remove(0);
+            }
+            entries.push((target.clone(), raw.clone(), now));
+            raw
+        };
+        let weak = Arc::downgrade(&self.0);
+        tokio::spawn(async move {
+            tokio::time::sleep(IDLE).await;
+            if let Some(pool) = weak.upgrade() {
+                pool.lock().unwrap().retain(|e| e.2.elapsed() < IDLE);
+            }
+        });
+        match target.folder(transport, location).await {
+            Err(e) if e.code == "ssh_directory" => {
+                self.forget(target);
+                target.clone().connect(location).await
+            }
+            r => r,
+        }
+    }
+
+    pub(super) fn forget(&self, target: &Target) {
+        self.0.lock().unwrap().retain(|e| &e.0 != target);
     }
 }
 
@@ -293,6 +377,9 @@ impl Remote {
             files, connection, ..
         } = self
         {
+            let Ok(connection) = Arc::try_unwrap(connection) else {
+                return;
+            };
             let _ = files.close().await;
             drop(files);
             let timeout = Duration::from_secs(2);
@@ -432,4 +519,49 @@ fn https_is_default_and_plaintext_is_explicit() {
     );
     assert!(web_root("http://example.org", true).is_ok());
     assert!(web_root("https://user:secret@example.org", true).is_err());
+}
+
+#[test]
+fn reuses_one_connection_across_folders_and_separate_runtime_calls() {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let target = Target::Webdav {
+        url: format!("http://{}", listener.local_addr().unwrap()),
+        username: "user".into(),
+        password: "fixture".into(),
+        allow_http: true,
+    };
+    let server = std::thread::spawn(move || {
+        let (socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(4)))
+            .unwrap();
+        let mut stream = BufReader::new(socket);
+        for expected in ["/save/check", "/speech/audio/test.mp3"] {
+            let mut line = String::new();
+            stream.read_line(&mut line).unwrap();
+            assert!(line.starts_with(&format!("GET {expected} ")));
+            loop {
+                line.clear();
+                assert_ne!(stream.read_line(&mut line).unwrap(), 0);
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            stream
+                .get_mut()
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                .unwrap();
+        }
+    });
+    let pool = Pool::default();
+    for (dir, name) in [("save", "check"), ("speech", "audio/test.mp3")] {
+        cloud::run(5, async {
+            let (_, remote) = pool.connect(&target, Location::Browse(dir)).await?;
+            assert_eq!(remote.get(name, 2).await?, Some(b"ok".to_vec()));
+            Ok(json!({}))
+        })
+        .unwrap();
+    }
+    server.join().unwrap();
 }

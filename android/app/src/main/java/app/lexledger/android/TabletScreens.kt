@@ -93,7 +93,7 @@ private fun buildSessionEntries(rows: List<SessionRow>): List<SessionEntry> {
 @Composable
 fun TabletRotateScreen() {
     Column(
-        modifier = Modifier.fillMaxSize().background(Color.White).padding(32.dp),
+        modifier = Modifier.fillMaxSize().background(LedgerPaper).padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -125,7 +125,7 @@ fun TabletApp(
 ) {
     val book = state.activeBook
     if (book == null) {
-        Column(Modifier.fillMaxSize().background(Color.White).screenEnter()) {
+        Column(Modifier.fillMaxSize().background(LedgerPaper).screenEnter()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -145,9 +145,9 @@ fun TabletApp(
     }
 
     val listState = rememberLazyListState()
-    var studyMode by rememberSaveable { mutableStateOf("main") }
+    var studyMode by rememberSaveable { mutableStateOf(StudyMode.MAIN) }
     if (state.quick != null) {
-        QuickBrowseScreen(book.name, state.quick, viewModel, tablet = true)
+        QuickBrowseScreen(book.name, state.quick, viewModel, tablet = true, bookId = book.id)
         return
     }
     val study = state.study
@@ -158,6 +158,12 @@ fun TabletApp(
         state.sessionRows.firstOrNull { it.state == "active" }
     } else null
     val activePosition = activeSessionRow?.position
+    val pronounce = rememberPronunciation(
+        viewModel,
+        book.id,
+        activeSessionRow?.word?.wordId,
+        activeSessionRow?.taskId?.takeIf { it.isNotBlank() } ?: activePosition,
+    )
 
     LaunchedEffect(study?.id, activePosition) {
         if (study == null || activePosition == null) return@LaunchedEffect
@@ -174,7 +180,7 @@ fun TabletApp(
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Color.White).screenEnter()) {
+    Column(Modifier.fillMaxSize().background(LedgerPaper).screenEnter()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -222,20 +228,17 @@ fun TabletApp(
                     height = 44,
                 )
             } else {
-                QuickEntryButton(state, viewModel)
-                Spacer(Modifier.width(10.dp))
                 StudyModeSwitch(
                     mode = studyMode,
-                    mainDue = state.plan.due + state.plan.practice,
-                    shuffledDue = state.plan.shuffledDue + state.plan.shuffledPractice,
+                    plan = state.plan,
                     onModeChange = { studyMode = it },
-                    modifier = Modifier.width(208.dp),
+                    modifier = Modifier.width(312.dp),
                 )
                 Spacer(Modifier.width(10.dp))
                 BlueActionButton(
                     text = "开始背诵",
                     onClick = { viewModel.startStudy(studyMode, fullRows = true) },
-                    enabled = !state.studyBusy && (studyMode == "main" || state.plan.shuffledAvailable > 0),
+                    enabled = state.canStartStudy(studyMode),
                     trailingArrow = true,
                     height = 44,
                 )
@@ -283,7 +286,7 @@ fun TabletApp(
                 modifier = Modifier.width(310.dp),
             )
         }
-        HorizontalDivider(color = Color(0xFFE4E9F1))
+        HorizontalDivider(color = LedgerLine)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -334,6 +337,7 @@ fun TabletApp(
                                         answerOk = row.ok,
                                         practice = row.practice,
                                         onReveal = { viewModel.revealWord(row.word) },
+                                        onSpeak = { pronounce(shown.wordId) },
                                         onEdit = { viewModel.beginEdit(shown) },
                                         onStar = { viewModel.toggleStar(shown) },
                                         onCut = { viewModel.toggleCut(shown) },
@@ -414,7 +418,7 @@ private fun ChapterBanner(title: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFFF6F8FC))
+            .background(LedgerCanvas)
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -443,10 +447,11 @@ private fun TabletWordRow(
     onEdit: () -> Unit,
     onStar: () -> Unit,
     onCut: () -> Unit,
+    onSpeak: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val background by animateColorAsState(
-        targetValue = if (active) Color(0xFFEDF3FF) else Color.White,
+        targetValue = if (active) LedgerBlueSoft else LedgerPaper,
         animationSpec = tween(260),
         label = "tabletRowBackground",
     )
@@ -461,7 +466,7 @@ private fun TabletWordRow(
         label = "tabletNumberColor",
     )
     val wordColor by animateColorAsState(
-        targetValue = if (active) LedgerBlueDark else Color(0xFF10254E),
+        targetValue = if (active) LedgerBlueDark else LedgerInk,
         animationSpec = tween(220),
         label = "tabletWordColor",
     )
@@ -471,7 +476,7 @@ private fun TabletWordRow(
         label = "tabletStarBorder",
     )
     val starBackground by animateColorAsState(
-        targetValue = if (word.star) Color(0xFFFFF7E5) else Color.White,
+        targetValue = if (word.star) LedgerGoldSoft else LedgerPaper,
         animationSpec = tween(200),
         label = "tabletStarBackground",
     )
@@ -485,19 +490,21 @@ private fun TabletWordRow(
         animationSpec = LedgerMotion.ToggleSpring,
         label = "tabletStarPop",
     )
+    val barColor = LedgerBlue
+    val dividerColor = LedgerLine
     Row(
         modifier = modifier
             .fillMaxWidth()
             .drawBehind {
                 if (barAlpha > 0f) {
                     drawRect(
-                        color = LedgerBlue.copy(alpha = barAlpha),
+                        color = barColor.copy(alpha = barAlpha),
                         topLeft = Offset.Zero,
                         size = Size(3.dp.toPx(), size.height),
                     )
                 }
                 drawLine(
-                    color = Color(0xFFE7ECF3),
+                    color = dividerColor,
                     start = Offset(0f, size.height),
                     end = Offset(size.width, size.height),
                     strokeWidth = 1.dp.toPx(),
@@ -524,7 +531,9 @@ private fun TabletWordRow(
                     fontWeight = FontWeight.Bold,
                     fontSize = 20.sp,
                     lineHeight = 25.sp,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .then(onSpeak?.let { Modifier.clickable(onClickLabel = "播放发音", onClick = it) } ?: Modifier),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -545,7 +554,7 @@ private fun TabletWordRow(
             Spacer(Modifier.height(3.dp))
             Text(
                 word.phoneticLine.ifBlank { "—" },
-                color = if (word.phoneticLine.isBlank()) Color(0xFFA7B1C1) else LedgerMuted,
+                color = if (word.phoneticLine.isBlank()) LedgerMuted else LedgerMuted,
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -565,11 +574,11 @@ private fun TabletWordRow(
                 placeholder = {
                     Text(
                         "轻触揭晓",
-                        color = Color(0xFF7C8AA2),
+                        color = LedgerMuted,
                         fontSize = 13.sp,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFFF0F3F8))
+                            .background(LedgerHead)
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                 },
@@ -577,7 +586,7 @@ private fun TabletWordRow(
                     val meaning = word.meaning?.takeIf { it.isNotBlank() }
                     Text(
                         meaning ?: "—",
-                        color = if (meaning == null) Color(0xFFA7B1C1) else LedgerInk,
+                        color = if (meaning == null) LedgerMuted else LedgerInk,
                         fontSize = 14.sp,
                         lineHeight = 21.sp,
                         maxLines = 3,
@@ -600,7 +609,7 @@ private fun TabletWordRow(
                 placeholder = {
                     Text(
                         "轻触揭晓助记",
-                        color = Color(0xFF8D9AB0),
+                        color = LedgerMuted,
                         fontSize = 13.sp,
                     )
                 },
@@ -608,7 +617,7 @@ private fun TabletWordRow(
                     val note = word.note?.takeIf { it.isNotBlank() }
                     Text(
                         note ?: "写助记",
-                        color = if (note == null) Color(0xFFA7B1C1) else LedgerInk,
+                        color = if (note == null) LedgerMuted else LedgerInk,
                         fontSize = 14.sp,
                         lineHeight = 21.sp,
                         fontStyle = if (note == null) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
@@ -631,7 +640,7 @@ private fun TabletWordRow(
             val statusColor by animateColorAsState(
                 targetValue = when {
                     answerOk == false -> LedgerRed
-                    answerOk == true -> Color(0xFF177A4C)
+                    answerOk == true -> LedgerGreen
                     active -> LedgerBlueDark
                     else -> LedgerMuted
                 },
@@ -716,7 +725,7 @@ private fun TabletBottomBar(
 ) {
     val study = state.study
     val pages = ((state.rowsTotal + LedgerViewModel.PAGE_SIZE - 1) / LedgerViewModel.PAGE_SIZE).coerceAtLeast(1)
-    Surface(color = Color.White) {
+    Surface(color = LedgerPaper) {
         Column {
             HorizontalDivider(color = LedgerLine)
             Row(
@@ -758,7 +767,7 @@ private fun TabletBottomBar(
                 }
                 StudyActionButton(
                     label = "错误",
-                    background = LedgerRed,
+                    background = LedgerActionRed,
                     foreground = Color.White,
                     iconRes = R.drawable.ic_close,
                     enabled = study != null && study.remaining > 0 && activeDetail != null && !state.studyBusy,
@@ -768,7 +777,7 @@ private fun TabletBottomBar(
                 )
                 StudyActionButton(
                     label = "改写",
-                    background = if (study != null) LedgerTan else Color(0xFFD2C5AE),
+                    background = LedgerTan,
                     foreground = Color.White,
                     iconRes = R.drawable.ic_edit,
                     enabled = study != null && activeDetail != null && !state.studyBusy,
@@ -778,7 +787,7 @@ private fun TabletBottomBar(
                 )
                 StudyActionButton(
                     label = "正确",
-                    background = LedgerGreen,
+                    background = LedgerActionGreen,
                     foreground = Color.White,
                     iconRes = R.drawable.ic_check,
                     enabled = study != null && study.remaining > 0 && activeDetail != null && !state.studyBusy,

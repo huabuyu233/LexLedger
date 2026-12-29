@@ -1,3 +1,4 @@
+pub mod audio;
 pub mod book_format;
 pub mod importers;
 pub mod lexicon;

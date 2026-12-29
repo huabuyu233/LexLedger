@@ -33,6 +33,8 @@ class DeviceConnection(context: Context) {
     }
     val active get() = prefs.getString("active", if (prefs.contains("target")) "legacy" else "") ?: ""
     val saved get() = active.isNotEmpty()
+    val audioId: String get() = prefs.getString("audio.id", "") ?: ""
+    val audioDirectory: String get() = if (audioId.isEmpty()) "" else prefs.getString("audio.directory", "") ?: ""
     private fun field(key: String, id: String) = if (id == "legacy") key else "$key.$id"
     val hours get() = prefs.getInt("hours",24)
     val keep get() = prefs.getInt("keep",30)
@@ -43,6 +45,14 @@ class DeviceConnection(context: Context) {
         require(id.isEmpty() || entries.containsKey(id))
         val update=prefs.edit().putString("active",id)
         if(id.isNotEmpty()) update.putString("sync.$id",syncPath)
+        check(update.commit())
+    }
+    fun saveAudio(id:String, directory:String) {
+        require(id.isEmpty() || entries.containsKey(id))
+        require(id.isEmpty() || directory.isNotBlank())
+        val update=prefs.edit()
+        if(id.isEmpty()) update.remove("audio.id").remove("audio.directory")
+        else update.putString("audio.id",id).putString("audio.directory",directory.trim())
         check(update.commit())
     }
     fun schedule(selected:Map<String,String>, interval:Int, count:Int){
@@ -84,6 +94,7 @@ class DeviceConnection(context: Context) {
         cipher.init(Cipher.ENCRYPT_MODE, key)
         val encrypted = cipher.doFinal(target.toString().toByteArray())
         val id = replace ?: java.util.UUID.randomUUID().toString()
+        require(replace == null || (replace != active && replace !in backups && replace != audioId))
         val protocol = if (target.getString("type") == "webdav") "WebDAV" else "SFTP"
         val label = "$protocol · " + name.trim().ifEmpty { id.take(6) }
         check(prefs.edit().putString("sync.$id","").putString("label.$id", label)
@@ -103,7 +114,7 @@ class DeviceConnection(context: Context) {
     }
 
     fun remove(id:String) {
-        require(active!=id && id !in backups)
+        require(active!=id && id !in backups && audioId!=id)
         check(prefs.edit().remove(field("target", id)).remove(field("iv", id))
             .remove("label.$id").remove("sync.$id").remove("status.$id").commit())
         if (entries.isEmpty()) keys().deleteEntry(alias)

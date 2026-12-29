@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeftRight, CloudUpload, Users } from 'lucide-react'
 import { desktopCall } from './apiClient'
 import './profile-sync.css'
-import { CloudChoices } from './CloudChoices'
+import { AudioChoice, CloudChoices } from './CloudChoices'
 import { saveServer, storeDirectories, deviceDirectories, type SyncRequest } from './DeviceSync'
 
 type Profile = { id: string; name: string }
@@ -444,7 +444,10 @@ export function ProfileSyncSettings({
         </summary>
         <div className="profile-sync-content">
           {directories.entries.map((e) => {
-            const used = directories.active === e.id || e.backupPath !== undefined
+            const used =
+              directories.active === e.id ||
+              e.backupPath !== undefined ||
+              directories.audio?.id === e.id
             return (
               <div className="profile-sync-row" key={e.id}>
                 <span>
@@ -474,6 +477,7 @@ export function ProfileSyncSettings({
                         storeDirectories({
                           ...directories,
                           entries: directories.entries.filter((x) => x.id !== e.id),
+                          ...(directories.audio?.id === e.id ? { audio: undefined } : {}),
                         }),
                       )
                     }
@@ -744,6 +748,7 @@ export function ProfileSyncSettings({
           check={() => onSync({})}
         />
       ))}
+      <AudioChoice data={directories} update={setDirectories} />
       {busy && <p role="status">正在处理，请稍候…</p>}
       {notice && <p role="status">{notice}</p>}
       {error && (

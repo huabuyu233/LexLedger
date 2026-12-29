@@ -1,7 +1,6 @@
 package app.lexledger.android
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
@@ -26,21 +25,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun QuickEntryButton(state: LedgerUiState, viewModel: LedgerViewModel) {
-    OutlinedButton(
-        onClick = { viewModel.quickBrowse(QuickAction.RESUME) },
-        enabled = !state.studyBusy && !state.bookBusy,
-        border = BorderStroke(1.dp, LedgerLine),
-        shape = RoundedCornerShape(12.dp),
-        contentPadding = PaddingValues(horizontal = 14.dp),
-        modifier = Modifier.height(44.dp),
-    ) { Text("快速刷词", fontWeight = FontWeight.SemiBold, maxLines = 1) }
-}
-
-@Composable
-fun QuickBrowseScreen(book: String, state: QuickBrowseState, vm: LedgerViewModel, tablet: Boolean) {
+fun QuickBrowseScreen(book: String, state: QuickBrowseState, vm: LedgerViewModel, tablet: Boolean, bookId: String) {
     BackHandler(onBack = vm::closeQuickBrowse)
     val frame = state.frame
+    val pronounce = rememberPronunciation(vm, bookId, frame?.wordId, frame?.position)
     val inset = if (tablet) 32.dp else 18.dp
     Column(Modifier.fillMaxSize().screenEnter(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(
@@ -116,7 +104,9 @@ fun QuickBrowseScreen(book: String, state: QuickBrowseState, vm: LedgerViewModel
                         fontWeight = FontWeight.Bold, fontSize = if (tablet) 60.sp else 40.sp,
                         lineHeight = if (tablet) 70.sp else 48.sp, textAlign = TextAlign.Center,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                            .clickable(enabled = !state.busy, onClickLabel = "切换释义") { vm.quickBrowse(QuickAction.PEEK) }
+                            .clickable(enabled = !state.busy, onClickLabel = "播放发音") {
+                                frame.wordId?.let { pronounce(it) }
+                            }
                             .padding(vertical = 8.dp),
                     )
                     FilledTonalButton(

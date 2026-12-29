@@ -38,6 +38,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -203,9 +205,9 @@ fun BlueActionButton(
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = LedgerBlue,
-            contentColor = Color.White,
+            contentColor = LedgerOnBlue,
             disabledContainerColor = LedgerBlue.copy(alpha = 0.35f),
-            disabledContentColor = Color.White.copy(alpha = 0.8f),
+            disabledContentColor = LedgerOnBlue.copy(alpha = 0.8f),
         ),
     ) {
         Text(text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -222,10 +224,9 @@ fun BlueActionButton(
 
 @Composable
 fun StudyModeSwitch(
-    mode: String,
-    mainDue: Int,
-    shuffledDue: Int,
-    onModeChange: (String) -> Unit,
+    mode: StudyMode,
+    plan: PlanStats,
+    onModeChange: (StudyMode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(12.dp)
@@ -233,13 +234,13 @@ fun StudyModeSwitch(
         modifier = modifier
             .height(44.dp)
             .clip(shape)
-            .background(Color(0xFFEEF2F8))
-            .border(1.dp, Color(0xFFE1E8F2), shape)
+            .background(LedgerHead)
+            .border(1.dp, LedgerLine, shape)
             .padding(3.dp),
     ) {
-        val slotWidth = maxWidth / 2
+        val slotWidth = maxWidth / StudyMode.entries.size
         val indicatorOffset by animateDpAsState(
-            targetValue = if (mode == "shuffled") slotWidth else 0.dp,
+            targetValue = slotWidth * mode.ordinal,
             animationSpec = tween(260, easing = LedgerMotion.EnterEase),
             label = "studyModeIndicator",
         )
@@ -250,23 +251,22 @@ fun StudyModeSwitch(
                 .fillMaxHeight()
                 .shadow(1.5.dp, RoundedCornerShape(9.dp), clip = false)
                 .clip(RoundedCornerShape(9.dp))
-                .background(Color.White),
+                .background(LedgerPaper),
         )
-        Row(modifier = Modifier.fillMaxSize()) {
-            StudyModeOption(
-                label = "正序背诵",
-                due = "$mainDue 待复习",
-                selected = mode != "shuffled",
-                modifier = Modifier.weight(1f),
-                onClick = { if (mode != "main") onModeChange("main") },
-            )
-            StudyModeOption(
-                label = "乱序背诵",
-                due = "$shuffledDue 待复习",
-                selected = mode == "shuffled",
-                modifier = Modifier.weight(1f),
-                onClick = { if (mode != "shuffled") onModeChange("shuffled") },
-            )
+        Row(modifier = Modifier.fillMaxSize().selectableGroup()) {
+            StudyMode.entries.forEach { option ->
+                StudyModeOption(
+                    label = option.label,
+                    subtitle = when (option) {
+                        StudyMode.MAIN -> "${plan.due + plan.practice} 待复习"
+                        StudyMode.SHUFFLED -> "${plan.shuffledDue + plan.shuffledPractice} 待复习"
+                        StudyMode.QUICK -> "不计复习"
+                    },
+                    selected = mode == option,
+                    modifier = Modifier.weight(1f),
+                    onClick = { if (mode != option) onModeChange(option) },
+                )
+            }
         }
     }
 }
@@ -274,7 +274,7 @@ fun StudyModeSwitch(
 @Composable
 private fun StudyModeOption(
     label: String,
-    due: String,
+    subtitle: String,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -284,17 +284,17 @@ private fun StudyModeOption(
         animationSpec = tween(200),
         label = "studyModeLabel",
     )
-    val dueColor by animateColorAsState(
-        targetValue = if (selected) LedgerBlue else Color(0xFF8190A6),
+    val subtitleColor by animateColorAsState(
+        targetValue = if (selected) LedgerBlue else LedgerMuted,
         animationSpec = tween(200),
-        label = "studyModeDue",
+        label = "studyModeSubtitle",
     )
     Column(
         modifier = modifier
             .fillMaxHeight()
             .clip(RoundedCornerShape(9.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "$label，$due" }
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .semantics { contentDescription = "$label，$subtitle" }
             .padding(horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -308,8 +308,8 @@ private fun StudyModeOption(
             maxLines = 1,
         )
         Text(
-            text = due,
-            color = dueColor,
+            text = subtitle,
+            color = subtitleColor,
             fontSize = 10.sp,
             lineHeight = 12.sp,
             fontWeight = FontWeight.Medium,
@@ -326,6 +326,7 @@ fun FilterTabs(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(10.dp)
+    val activeFill = LedgerBlue
     val entries = WordFilter.entries
     val targetIndex = entries.indexOf(selected).coerceAtLeast(0).toFloat()
     val indicator by animateFloatAsState(
@@ -338,12 +339,12 @@ fun FilterTabs(
             .height(38.dp)
             .clip(shape)
             .border(1.dp, LedgerLine, shape)
-            .background(Color.White)
+            .background(LedgerPaper)
             .drawBehind {
                 val slot = size.width / entries.size
                 val inset = 2.dp.toPx()
                 drawRoundRect(
-                    color = LedgerBlue,
+                    color = activeFill,
                     topLeft = Offset(slot * indicator + inset, inset),
                     size = Size(slot - inset * 2, size.height - inset * 2),
                     cornerRadius = CornerRadius(8.dp.toPx()),
@@ -355,7 +356,7 @@ fun FilterTabs(
                 val active = item == selected
                 val labelColor by animateColorAsState(
                     targetValue = when {
-                        active -> Color.White
+                        active -> LedgerOnBlue
                         enabled -> LedgerInk
                         else -> LedgerMuted.copy(alpha = 0.55f)
                     },
@@ -501,7 +502,7 @@ fun LedgerSearchBox(
                     .fillMaxSize()
                     .clip(shape)
                     .border(1.dp, borderColor, shape)
-                    .background(Color.White)
+                    .background(LedgerPaper)
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -516,7 +517,7 @@ fun LedgerSearchBox(
                     if (value.isEmpty()) {
                         Text(
                             placeholder,
-                            color = if (enabled) Color(0xFF8190A6) else Color(0xFFB3BDCB),
+                            color = if (enabled) LedgerMuted else LedgerMuted,
                             fontSize = 13.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -552,7 +553,7 @@ fun MaskedBar(modifier: Modifier = Modifier, alpha: Float = 1f) {
         modifier = modifier
             .height(16.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFFE4ECF7).copy(alpha = alpha)),
+            .background(LedgerLine.copy(alpha = alpha)),
     )
 }
 
@@ -570,7 +571,7 @@ fun OutlinePillButton(
             .height(34.dp)
             .clip(shape)
             .border(1.dp, if (selected) LedgerBlue.copy(alpha = 0.65f) else LedgerLine, shape)
-            .background(if (selected) LedgerBlueSoft else Color.White)
+            .background(if (selected) LedgerBlueSoft else LedgerPaper)
             .clickable(onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
@@ -592,8 +593,8 @@ fun StatusNotice(text: String, onDismiss: () -> Unit, modifier: Modifier = Modif
             .padding(horizontal = 18.dp, vertical = 14.dp)
             .widthIn(max = 520.dp),
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFFEFF5FF),
-        border = BorderStroke(1.dp, Color(0xFFC9DAFC)),
+        color = LedgerBlueSoft,
+        border = BorderStroke(1.dp, LedgerLine),
         shadowElevation = 4.dp,
     ) {
         Row(
@@ -625,8 +626,8 @@ fun ErrorNotice(text: String, onDismiss: () -> Unit, modifier: Modifier = Modifi
             .padding(horizontal = 18.dp, vertical = 14.dp)
             .widthIn(max = 560.dp),
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFFFFF0F0),
-        border = BorderStroke(1.dp, Color(0xFFF3C7C9)),
+        color = LedgerErrorSoft,
+        border = BorderStroke(1.dp, LedgerErrorSoft),
         shadowElevation = 4.dp,
     ) {
         Row(
@@ -635,7 +636,7 @@ fun ErrorNotice(text: String, onDismiss: () -> Unit, modifier: Modifier = Modifi
         ) {
             Text(
                 text,
-                color = Color(0xFF8E2529),
+                color = LedgerOnErrorSoft,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )
@@ -643,7 +644,7 @@ fun ErrorNotice(text: String, onDismiss: () -> Unit, modifier: Modifier = Modifi
                 Icon(
                     painter = painterResource(R.drawable.ic_close),
                     contentDescription = "关闭错误提示",
-                    tint = Color(0xFF8E2529),
+                    tint = LedgerOnErrorSoft,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -781,7 +782,7 @@ fun ImportPreviewDialog(
     }
 }
 
-private val LedgerCartColor = Color(0xFFF2F6FC)
+private val LedgerCartColor: Color @Composable get() = LedgerHead
 
 @Composable
 private fun ImportStat(label: String, value: Int) {
@@ -908,7 +909,7 @@ fun LedgerDrawer(
     ModalDrawerSheet(
         modifier = Modifier.width(310.dp),
         drawerShape = RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp),
-        drawerContainerColor = Color.White,
+        drawerContainerColor = LedgerPaper,
         drawerContentColor = LedgerInk,
     ) {
         Column(
@@ -995,7 +996,7 @@ fun LedgerDrawer(
             DrawerAction("导入词书", onPickFile)
             DrawerAction("设置与同步", onOpenSettings)
             Text(
-                "单词簿 LexLedger · 0.1.4",
+                "单词簿 LexLedger · 0.1.5",
                 color = LedgerMuted.copy(alpha = 0.8f),
                 fontSize = 11.sp,
                 modifier = Modifier.padding(start = 8.dp, top = 4.dp),

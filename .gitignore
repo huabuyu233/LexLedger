@@ -12,6 +12,9 @@ src-tauri/gen/
 release/
 
 # Local previews and personal data
+/单词发音/wiktionary-ipa-audio-en/
+/单词发音/索引报告/
+/单词发音/*.zip
 /单词簿-界面预览.html
 data/
 data-location.json

@@ -160,7 +160,7 @@ fun RevealSwap(
 fun AnimatedDialogSurface(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(22.dp),
-    color: Color = Color.White,
+    color: Color = LedgerPaper,
     tonalElevation: Dp = 0.dp,
     shadowElevation: Dp = 8.dp,
     content: @Composable () -> Unit,

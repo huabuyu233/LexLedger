@@ -27,6 +27,12 @@ enum class WordFilter(val key: String, val label: String) {
     CUT("cut", "已斩"),
 }
 
+enum class StudyMode(val label: String) {
+    MAIN("正序背诵"),
+    SHUFFLED("乱序背诵"),
+    QUICK("快速刷词"),
+}
+
 data class BookSummary(
     val id: String,
     val name: String,
@@ -87,6 +93,7 @@ data class QuickFrame(
     val previous: String?,
     val next: String?,
     val details: WordItem?,
+    val wordId: String? = null,
 )
 
 data class QuickBrowseState(
@@ -102,6 +109,7 @@ internal fun parseQuickFrame(result: JSONObject) = QuickFrame(
     previous = result.optJSONObject("previous")?.getString("word"),
     next = result.optJSONObject("next")?.getString("word"),
     details = result.optJSONObject("details")?.let { parseWord(it) },
+    wordId = result.optJSONObject("current")?.nonBlankText("wordId"),
 )
 
 data class PlanStats(

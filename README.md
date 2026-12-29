@@ -4,11 +4,11 @@
 
 **Windows / Android 预览版 · 独立 Rust 核心 · [PolyForm Noncommercial 1.0.0](LICENSE)**
 
-Windows 与 Android 手机、平板共用 [Rust 核心](crates/lexledger-core)。发布版 v0.1.4 提供正序背诵、乱序背诵、快速刷词、实时同步和定时备份。浏览器入口只用于界面开发。
+Windows 与 Android 手机、平板共用 [Rust 核心](crates/lexledger-core)。发布版 v0.1.5 提供正序背诵、乱序背诵、快速刷词、实时同步和定时备份。浏览器入口只用于界面开发。
 
 ## 第一次使用
 
-Windows 10/11 x64 用户可从 [GitHub Releases](https://github.com/huabuyu233/LexLedger/releases) 获取 `LexLedger_0.1.4_x64-setup.exe` 安装程序；已有便携版时，双击 `单词簿.exe` 并保留同目录的 `portable.flag`。Android 8.0 及以上 64 位 ARM 手机和平板使用同一个 APK：`LexLedger_0.1.4_android.apk`（正式发布签名，可直接覆盖升级 v0.1.3），无需单独的平板安装包。从仓库获取源码的用户请先按[构建说明](#从源码构建)生成程序。
+Windows 10/11 x64 用户可从 [GitHub Releases](https://github.com/huabuyu233/LexLedger/releases) 获取 `LexLedger_0.1.5_x64-setup.exe` 安装程序；已有便携版时，双击 `单词簿.exe` 并保留同目录的 `portable.flag`。Android 8.0 及以上 64 位 ARM 手机和平板使用同一个 APK：`LexLedger_0.1.5_android.apk`（正式发布签名，可直接覆盖升级 v0.1.4），无需单独的平板安装包。从仓库获取源码的用户请先按[构建说明](#从源码构建)生成程序。
 
 首次打开时书架为空。可以把下面几行粘贴到「粘贴词表」，确认预览后点击「新建词书」。
 
@@ -23,7 +23,17 @@ schedule
 tomato
 ```
 
-打开「学习设置」可以切换美式和英式音标，默认为美式。试着切换后再看 `water`，词表与背诵页会同时更新。点击一行的打卡历史可对照两种音标、词书原音标和下次复习日期。当前版本只显示音标，没有音频播放。
+Windows 的「学习设置」和 Android 的「设置与同步 → 学习偏好」都有「外观」选项，可选跟随系统、浅色或深色，选择在本机即时生效。Windows 侧栏还可以一键切换明暗。
+
+打开「学习设置」可以切换美式和英式音标，默认为美式。试着切换后再看 `water`，词表与背诵页会同时更新。点击一行的打卡历史可对照两种音标、词书原音标和下次复习日期。
+
+### 使用自己的发音库
+
+1. 把 [Wiktionary 英语发音库](https://huggingface.co/datasets/Reza2kn/wiktionary-ipa-audio-en) 放到自己的 WebDAV 或 SFTP 服务器，保留原始文件名及目录结构。安装包只含匹配索引，不含录音。
+2. 在「学习设置」添加文件服务器。在「单词发音」中选择一台已保存的服务器，浏览或粘贴包含 `metadata.jsonl` 和 `audio/` 的根目录并保存。WebDAV 路径相对于服务根地址，SFTP 使用绝对路径。发音、实时同步和定时备份可以分别配置。
+3. 正序背诵、乱序背诵、快速刷词进入下一词时自动播放，点击当前单词可以重播。只有词形、所选口音和内置读音匹配的文件才可用。词书指定音标时只匹配该音标，未指定时取第一读音。没有匹配或无法下载时跳过。
+
+优先读取本机已校验的录音。首次访问会从所选服务器读取原始 MP3 并校验 SHA-256，按学习顺序预取后续最多 20 个词。退出学习停止预取，已缓存的录音保留在本机 `pronunciation-cache`，不计入同步和备份。录音请求仅发送文件路径，服务器可从访问记录推断学习内容。建议使用 HTTPS 或 SFTP。更换设备时需重新配置服务器。
 
 ## 导入自己的词书
 
@@ -56,7 +66,7 @@ Windows 与 Android 导入都会统一转成 LexLedger 词书，日常学习无�
 
 ## 学习与复习
 
-词书页提供「正序背诵」与「乱序背诵」两个模式按钮，下方分别显示各自待复习数；先选择模式，再点「开始背诵」进入对应模式。
+Windows 和 Android 词书页把「正序背诵」「乱序背诵」「快速刷词」放在同一组选项中。切换只改变选中项，点击右上角「开始背诵」才进入所选模式。前两项分别显示待复习数，快速刷词显示「不计复习」，没有待复习词时也能使用。
 
 **快速刷词**按词书顺序跳过已斩词，自动保存位置，不计入打卡或复习排期。Windows 用左右方向键换词、空格展开或收起释义、Esc 退出。Android 向左滑动前进，向右滑动回看，点「查看释义」揭晓。两端都可以从头开始。
 
@@ -137,7 +147,7 @@ pwsh -NoProfile -File ./dev.ps1 installer
 pwsh -NoProfile -File ./dev.ps1 release
 ```
 
-安装包输出为 `release/LexLedger_0.1.4_x64-setup.exe`（NSIS）。便携版输出为 `release/单词簿.exe`，保留已有的 `release/data/`。构建便携版前请关闭正在运行的同路径程序。安装程序按当前 Windows 用户安装，支持选择安装目录。
+安装包输出为 `release/LexLedger_0.1.5_x64-setup.exe`（NSIS）。便携版输出为 `release/单词簿.exe`，保留已有的 `release/data/`。构建便携版前请关闭正在运行的同路径程序。安装程序按当前 Windows 用户安装，支持选择安装目录。
 
 Android 客户端在 `android/`，使用 Android Studio 或 Gradle 构建；需要先生成 UniFFI Kotlin 绑定与 `arm64-v8a`、`x86_64` 两个 ABI 的 `liblexledger_bindings.so`，分别放入 `.local/android/generated` 和 `.local/android/jniLibs`。最低 API 26，仅包含 64 位 ABI。发布包需要签名证书；Gradle 从环境变量 `LEXLEDGER_KEYSTORE_PATH`、`LEXLEDGER_KEY_ALIAS`、`LEXLEDGER_KEYSTORE_PASSWORD`、`LEXLEDGER_KEY_PASSWORD` 读取发布签名配置，证书和密码不提交到仓库。未配置发布签名时生成的是调试签名或未签名包，不应作为正式发布包分发。
 

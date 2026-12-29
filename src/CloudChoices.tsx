@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Folder, FolderPlus, ChevronRight, CloudUpload, Clock } from 'lucide-react'
+import { Folder, FolderPlus, ChevronRight, CloudUpload, Clock, Volume2 } from 'lucide-react'
 import {
   type Saved,
   type Directories,
@@ -263,6 +263,128 @@ export function CloudChoices({
               {backup && data.entries.some((e) => e.backupPath !== undefined) && (
                 <button onClick={() => void backupsDue(true)}>立即备份</button>
               )}
+            </div>
+          </>
+        )}
+      </div>
+    </details>
+  )
+}
+
+export function AudioChoice({
+  data,
+  update,
+}: {
+  data: Directories
+  update: (v: Directories) => void
+}) {
+  const [draft, set] = useState(data)
+  const [picker, browse] = useState('')
+  const [note, say] = useState('')
+  useEffect(() => {
+    set(data)
+    say('')
+  }, [data])
+  const picked = draft.entries.find((e) => e.id === picker)
+  const audio = draft.audio
+  function save() {
+    const current = draft.audio
+    if (current) {
+      const entry = draft.entries.find((e) => e.id === current.id)
+      const path = current.directory.trim()
+      if (!entry) return say('请选择用于单词发音的服务器。')
+      if (!path)
+        return say('请选择包含 metadata.jsonl 和 audio 的 wiktionary-ipa-audio-en 根目录。')
+      if (
+        path.includes('://') ||
+        path.includes('\\') ||
+        path.split('/').some((n) => n === '.' || n === '..') ||
+        (entry.label.startsWith('SFTP') && !path.startsWith('/'))
+      )
+        return say('请检查路径，SFTP 需使用绝对路径。')
+      update(storeDirectories({ ...draft, audio: { id: current.id, directory: path } }))
+    } else {
+      update(storeDirectories({ ...draft, audio: undefined }))
+    }
+  }
+  if (!data.entries.length)
+    return <p className="profile-sync-hint">单词发音 · 请先添加文件服务器</p>
+  return (
+    <details>
+      <summary>
+        <Volume2 />
+        单词发音 ·{' '}
+        {data.audio
+          ? data.entries.find((e) => e.id === data.audio?.id)?.label || '未配置'
+          : '未开启'}
+      </summary>
+      <div className="profile-sync-content">
+        {picked ? (
+          <FolderPicker
+            entry={picked}
+            initial={audio?.directory || ''}
+            choose={(v) => {
+              if (v !== undefined) set({ ...draft, audio: { id: picker, directory: v } })
+              browse('')
+            }}
+          />
+        ) : (
+          <>
+            <p className="profile-sync-hint profile-sync-confirm">
+              请选择包含 metadata.jsonl 和 audio 的 wiktionary-ipa-audio-en
+              根目录，也可粘贴路径。
+            </p>
+            <label>
+              <input
+                type="radio"
+                checked={!draft.audio}
+                onChange={() => set({ ...draft, audio: undefined })}
+              />{' '}
+              关闭单词发音
+            </label>
+            {draft.entries.map((e) => (
+              <div key={e.id}>
+                <label>
+                  <input
+                    type="radio"
+                    checked={audio?.id === e.id}
+                    onChange={() =>
+                      set({
+                        ...draft,
+                        audio: { id: e.id, directory: draft.audio?.directory || '' },
+                      })
+                    }
+                  />{' '}
+                  {e.label}
+                </label>
+                {audio?.id === e.id && (
+                  <div className="profile-sync-row">
+                    <label className="profile-sync-field">
+                      发音目录
+                      <input
+                        placeholder="例如 /wiktionary-ipa-audio-en"
+                        value={draft.audio?.directory ?? ''}
+                        onChange={(ev) =>
+                          set({
+                            ...draft,
+                            audio: { id: e.id, directory: ev.target.value },
+                          })
+                        }
+                      />
+                    </label>
+                    <button onClick={() => browse(e.id)}>浏览</button>
+                  </div>
+                )}
+              </div>
+            ))}
+            <small>
+              发音来源独立于实时同步和定时备份，必须选择服务器和目录，默认未配置时不播放。
+            </small>
+            {note && <span role="alert">{note}</span>}
+            <div className="profile-sync-row">
+              <button className="primary" onClick={save}>
+                保存设置
+              </button>
             </div>
           </>
         )}

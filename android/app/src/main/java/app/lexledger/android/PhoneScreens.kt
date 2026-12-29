@@ -86,9 +86,9 @@ fun PhoneApp(
     onMenu: () -> Unit,
     onPickFile: () -> Unit,
 ) {
-    var studyMode by rememberSaveable { mutableStateOf("main") }
+    var studyMode by rememberSaveable { mutableStateOf(StudyMode.MAIN) }
     if (state.quick != null) {
-        QuickBrowseScreen(state.activeBook?.name.orEmpty(), state.quick, viewModel, tablet = false)
+        QuickBrowseScreen(state.activeBook?.name.orEmpty(), state.quick, viewModel, tablet = false, bookId = state.activeBook?.id.orEmpty())
     } else if (state.study != null) {
         PhoneStudyScreen(state, viewModel, onMenu, onPickFile)
     } else {
@@ -114,7 +114,7 @@ private fun PhoneBrandBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color.White)
+            .background(LedgerPaper)
             .padding(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -143,14 +143,14 @@ private fun PhoneLibraryScreen(
     viewModel: LedgerViewModel,
     onMenu: () -> Unit,
     onPickFile: () -> Unit,
-    studyMode: String,
-    onStudyModeChange: (String) -> Unit,
+    studyMode: StudyMode,
+    onStudyModeChange: (StudyMode) -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().background(Color.White).screenEnter()) {
+    Column(Modifier.fillMaxSize().background(LedgerPaper).screenEnter()) {
         PhoneBrandBar(
             studying = false,
             actionLabel = if (state.activeBookId != null) "开始背诵" else null,
-            actionEnabled = !state.studyBusy && (studyMode == "main" || state.plan.shuffledAvailable > 0),
+            actionEnabled = state.canStartStudy(studyMode),
             onMenu = onMenu,
             onAction = { viewModel.startStudy(studyMode, fullRows = false) },
         )
@@ -171,7 +171,7 @@ private fun PhoneLibraryScreen(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .background(Color.White)
+                    .background(LedgerPaper)
                     .padding(horizontal = 18.dp),
             ) {
                 Text(
@@ -190,16 +190,12 @@ private fun PhoneLibraryScreen(
                     fontSize = 13.sp,
                 )
                 Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StudyModeSwitch(
-                        mode = studyMode,
-                        mainDue = state.plan.due + state.plan.practice,
-                        shuffledDue = state.plan.shuffledDue + state.plan.shuffledPractice,
-                        onModeChange = onStudyModeChange,
-                        modifier = Modifier.weight(1f),
-                    )
-                    QuickEntryButton(state, viewModel)
-                }
+                StudyModeSwitch(
+                    mode = studyMode,
+                    plan = state.plan,
+                    onModeChange = onStudyModeChange,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -327,7 +323,7 @@ private fun PhoneLibraryWordCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Color.White)
+            .background(LedgerPaper)
             .border(1.dp, LedgerLine, shape)
             .bouncyClickable(pressedScale = 0.985f, onClick = onEdit)
             .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -392,7 +388,7 @@ fun StarCircleButton(
         label = "starBorder",
     )
     val background by animateColorAsState(
-        targetValue = if (starred) Color(0xFFFFF7E5) else Color.White,
+        targetValue = if (starred) LedgerGoldSoft else LedgerPaper,
         animationSpec = tween(200),
         label = "starBackground",
     )
@@ -450,7 +446,7 @@ fun CutPillButton(
         label = "cutBorder",
     )
     val background by animateColorAsState(
-        targetValue = if (cut) LedgerBlueSoft else Color.White,
+        targetValue = if (cut) LedgerBlueSoft else LedgerPaper,
         animationSpec = tween(200),
         label = "cutBackground",
     )
@@ -588,6 +584,12 @@ private fun PhoneStudyScreen(
             timelineIndex = timelineIndex,
         )
     }
+    val pronounce = rememberPronunciation(
+        viewModel,
+        state.activeBook?.id.orEmpty(),
+        detail?.wordId,
+        snapshot?.cardKey,
+    )
     val density = LocalDensity.current
     val swipeThreshold = with(density) { 64.dp.toPx() }
     var dragOffset by remember { mutableFloatStateOf(0f) }
@@ -602,7 +604,7 @@ private fun PhoneStudyScreen(
         animationSpec = tween(360, easing = LedgerMotion.EnterEase),
         label = "studyProgress",
     )
-    Column(Modifier.fillMaxSize().background(Color.White).screenEnter()) {
+    Column(Modifier.fillMaxSize().background(LedgerPaper).screenEnter()) {
         PhoneBrandBar(
             studying = true,
             actionLabel = "退出背诵",
@@ -613,7 +615,7 @@ private fun PhoneStudyScreen(
         Column(
             Modifier
                 .fillMaxWidth()
-                .background(Color.White)
+                .background(LedgerPaper)
                 .padding(horizontal = 18.dp),
         ) {
             Text(
@@ -651,7 +653,7 @@ private fun PhoneStudyScreen(
                     .fillMaxWidth()
                     .height(6.dp)
                     .clip(RoundedCornerShape(3.dp))
-                    .background(Color(0xFFDCE5F4)),
+                    .background(LedgerLine),
             ) {
                 if (progress > 0f) {
                     Box(
@@ -724,6 +726,7 @@ private fun PhoneStudyScreen(
                             canReveal = card.canReveal,
                             busy = state.studyBusy,
                             onReveal = { viewModel.revealWord(card.word) },
+                            onSpeak = { pronounce(card.word.wordId) },
                             onEdit = { viewModel.beginEdit(card.word) },
                             onStar = { viewModel.toggleStar(card.word) },
                             onCut = { viewModel.toggleCut(card.word) },
@@ -749,7 +752,7 @@ private fun PhoneStudyScreen(
             }
         }
         if (summary.remaining > 0 || pending != null || reviewing != null) {
-            Surface(color = Color.White) {
+            Surface(color = LedgerPaper) {
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -774,7 +777,7 @@ private fun PhoneStudyScreen(
                         }
                         StudyActionButton(
                             label = leftLabel,
-                            background = if (leftMarksWrong) LedgerRed else LedgerGreen,
+                            background = if (leftMarksWrong) LedgerActionRed else LedgerActionGreen,
                             foreground = Color.White,
                             iconRes = if (leftMarksWrong) R.drawable.ic_close else R.drawable.ic_check,
                             enabled = leftEnabled,
@@ -789,7 +792,7 @@ private fun PhoneStudyScreen(
                         )
                         StudyActionButton(
                             label = if (reviewing != null) "下一词" else if (pending == null) "正确" else "下一词",
-                            background = if (reviewing == null && pending == null) LedgerGreen else LedgerBlue,
+                            background = if (reviewing == null && pending == null) LedgerActionGreen else LedgerActionBlue,
                             foreground = Color.White,
                             iconRes = if (reviewing == null && pending == null) R.drawable.ic_check else R.drawable.ic_chevron_right,
                             enabled = if (reviewing != null) {
@@ -822,6 +825,7 @@ private fun PhoneStudyCard(
     canReveal: Boolean,
     busy: Boolean,
     onReveal: () -> Unit,
+    onSpeak: () -> Unit,
     onEdit: () -> Unit,
     onStar: () -> Unit,
     onCut: () -> Unit,
@@ -838,7 +842,7 @@ private fun PhoneStudyCard(
                 .fillMaxWidth()
                 .animateContentSize(animationSpec = LedgerMotion.LayoutSpring)
                 .clip(shape)
-                .background(Color.White)
+                .background(LedgerPaper)
                 .border(1.dp, LedgerLine, shape)
                 .clickable(enabled = canReveal, onClick = onReveal)
                 .padding(horizontal = 18.dp, vertical = 16.dp),
@@ -854,7 +858,7 @@ private fun PhoneStudyCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFFF0F3F8))
+                        .background(LedgerHead)
                         .padding(horizontal = 9.dp, vertical = 5.dp),
                 ) {
                     Text(status, color = LedgerInk, fontSize = 13.sp)
@@ -882,6 +886,7 @@ private fun PhoneStudyCard(
                 letterSpacing = (-0.4).sp,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable(onClickLabel = "播放发音", onClick = onSpeak),
             )
             if (word.phoneticLine.isNotBlank()) {
                 Spacer(Modifier.height(10.dp))
@@ -893,7 +898,7 @@ private fun PhoneStudyCard(
                 ) {
                     Text(
                         word.phoneticLine,
-                        color = Color(0xFF2B4F96),
+                        color = LedgerBlueDark,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                     )

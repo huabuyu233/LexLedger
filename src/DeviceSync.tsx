@@ -11,7 +11,13 @@ export type Saved = {
   label: string
   sealed: number[]
 }
-export type Directories = { interval?: number; keep?: number; active: string; entries: Saved[] }
+export type Directories = {
+  interval?: number
+  keep?: number
+  active: string
+  entries: Saved[]
+  audio?: { id: string; directory: string }
+}
 export type SyncRequest = {
   startup?: boolean
   review?: Prompt
@@ -39,7 +45,16 @@ export function deviceDirectories(): Directories {
     if (Array.isArray(data) && data.length) {
       return { active: 'legacy', entries: [{ id: 'legacy', label: '原有连接', sealed: data }] }
     }
-    if (data && Array.isArray(data.entries) && typeof data.active === 'string') return data
+    if (data && Array.isArray(data.entries) && typeof data.active === 'string') {
+      const audio =
+        data.audio &&
+        typeof data.audio.id === 'string' &&
+        typeof data.audio.directory === 'string' &&
+        data.entries.some((e: Saved) => e.id === data.audio.id)
+          ? data.audio
+          : undefined
+      return { ...data, audio }
+    }
   } catch {
     // Storage may be unavailable. Manual sync remains usable.
   }

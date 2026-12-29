@@ -204,6 +204,10 @@ export class DesktopLedger {
       }
     )
   }
+  pronunciationTarget(w?: Word) {
+    const wordId = w && this.ids.get(w)
+    return wordId && this.active ? { bookId: this.active, wordId } : undefined
+  }
   async page(params: object, signal: AbortSignal): Promise<DisplayPage | undefined> {
     const book = this.book!
     const epoch = this.epoch

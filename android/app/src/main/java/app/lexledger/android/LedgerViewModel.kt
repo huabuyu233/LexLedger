@@ -121,6 +121,13 @@ data class LedgerUiState(
     val editError: String? = null,
 ) {
     val activeBook: BookSummary? get() = books.firstOrNull { it.id == activeBookId }
+
+    fun canStartStudy(mode: StudyMode): Boolean =
+        activeBookId != null && !studyBusy && study == null && quick == null && when (mode) {
+            StudyMode.MAIN -> true
+            StudyMode.SHUFFLED -> plan.shuffledAvailable > 0
+            StudyMode.QUICK -> !bookBusy
+        }
 }
 
 private data class LibraryData(
@@ -531,10 +538,15 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun startStudy(mode: String = "main", fullRows: Boolean) {
+    fun startStudy(mode: StudyMode, fullRows: Boolean) {
         val current = _state.value
         val bookId = current.activeBookId ?: return
-        if (current.studyBusy || current.quick != null) return
+        if (!current.canStartStudy(mode)) return
+        val sessionMode = when (mode) {
+            StudyMode.MAIN -> "main"
+            StudyMode.SHUFFLED -> "shuffled"
+            StudyMode.QUICK -> return quickBrowse(QuickAction.RESUME)
+        }
         viewModelScope.launch {
             _state.update { it.copy(studyBusy = true, error = null, notice = null) }
             try {
@@ -544,7 +556,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                         "start_session",
                         JSONObject()
                             .put("bookId", bookId)
-                            .put("mode", mode)
+                            .put("mode", sessionMode)
                             .put("nowMs", now)
                             .put("timezoneOffsetMinutes", timezoneOffsetMinutes())
                             .put("minIntervalDays", 0),

@@ -392,7 +392,7 @@ pub(super) fn run(
             startup: false
         }
     );
-    let (local_profile, shared) = db.with(|c| {
+    let (local_profile, shared, pool) = db.with(|c| {
         if expected.is_some_and(|id| id != c.profile.id) {
             return Err(error("profile_mismatch", "同步编号与当前用户不符"));
         }
@@ -402,6 +402,7 @@ pub(super) fn run(
         Ok((
             c.profile.id,
             matches!(mode, Mode::Review { .. }) && c.profile.id == c.default_profile.id,
+            c.connections.clone(),
         ))
     })?;
     let seconds = if background
@@ -422,7 +423,7 @@ pub(super) fn run(
             .as_deref()
             .map(remote::Location::Sync)
             .unwrap_or(remote::Location::Legacy);
-        let (id, remote) = target.connect(location).await?;
+        let (id, remote) = pool.connect(&target, location).await?;
         let result = exchange(
             db,
             &id,
@@ -433,7 +434,9 @@ pub(super) fn run(
             background && defer_incoming,
         )
         .await;
-        remote.close().await;
+        if result.is_err() {
+            pool.forget(&target);
+        }
         result
     })
 }

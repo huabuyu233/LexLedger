@@ -83,7 +83,11 @@ pub async fn saved_server_call(
     method: String,
     mut params: Value,
 ) -> Result<String, String> {
-    if !matches!(method.as_str(), "remote_directory" | "sync_check" | "cloud_backup") || !params.is_object() {
+    if !matches!(
+        method.as_str(),
+        "remote_directory" | "sync_check" | "cloud_backup" | "pronunciation"
+    ) || !params.is_object()
+    {
         return Err(ERROR.into());
     }
     let mut bytes = protect(sealed, false)?;

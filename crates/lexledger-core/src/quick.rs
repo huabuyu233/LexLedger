@@ -9,6 +9,20 @@ pub(super) struct QuickIndex {
     position: Option<usize>,
 }
 
+impl QuickIndex {
+    pub(super) fn upcoming(&self, book: &str, revision: i64, current: usize) -> &[usize] {
+        if self.book_id == book && self.revision == revision {
+            if let Some(p) = self
+                .position
+                .filter(|&p| self.available.get(p) == Some(&current))
+            {
+                return &self.available[p + 1..];
+            }
+        }
+        &[]
+    }
+}
+
 impl Core {
     /// Browse uncut words in book order without changing study progress.
     pub(super) fn quick_browse(&mut self, book_id: &str, action: &str) -> Result<Value> {

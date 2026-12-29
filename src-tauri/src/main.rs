@@ -12,10 +12,34 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 async fn core_call(app: AppHandle, request: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let db = app.state::<Mutex<DataLocation>>();
-        Ok(lexledger_core::service::Core::shared_json(db.inner(), &request))
+        Ok(lexledger_core::service::Core::shared_json(
+            db.inner(),
+            &request,
+        ))
     })
     .await
     .map_err(|_| "后台任务失败")?
+}
+
+// The WebView can only request an indexed word, never a path or byte range.
+#[tauri::command]
+async fn pronunciation_clip(
+    app: AppHandle,
+    book_id: String,
+    word_id: String,
+    owner: String,
+    sealed: Vec<u8>,
+    directory: String,
+) -> Result<tauri::ipc::Response, String> {
+    let params =
+        serde_json::json!({"bookId":book_id,"wordId":word_id,"owner":owner,"directory":directory});
+    let raw = device_sync::saved_server_call(app, sealed, "pronunciation".into(), params).await?;
+    let response: serde_json::Value = serde_json::from_str(&raw).map_err(|_| "无法解析发音结果")?;
+    let bytes = match response["result"]["path"].as_str() {
+        Some(path) => std::fs::read(path).map_err(|_| "发音缓存不可用")?,
+        None => vec![],
+    };
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 // Binary upload keeps a large APKG out of a JSON array of numbers.
@@ -127,6 +151,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             core_call,
+            pronunciation_clip,
             device_sync::protect_sync_target,
             device_sync::saved_server_call,
             prepare_file,

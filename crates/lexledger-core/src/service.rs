@@ -23,6 +23,8 @@ mod cloud;
 mod openssh;
 #[path = "profiles.rs"]
 mod profiles;
+#[path = "pronunciation.rs"]
+mod pronunciation;
 #[path = "quick.rs"]
 mod quick;
 #[path = "remote.rs"]
@@ -161,6 +163,16 @@ pub enum Request {
         startup: bool,
         #[serde(default)]
         background: bool,
+    },
+    StopPronunciation {
+        owner: String,
+    },
+    Pronunciation {
+        owner: String,
+        target: remote::Target,
+        directory: String,
+        book_id: String,
+        word_id: String,
     },
     QuickBrowse {
         book_id: String,
@@ -351,6 +363,8 @@ pub struct Core {
     store: Store,
     lexicon: Lexicon,
     data: Snapshot,
+    connections: remote::Pool,
+    playback: Option<pronunciation::Playback>,
     quick_index: Option<quick::QuickIndex>,
     session: Option<Session>,
 }
@@ -378,6 +392,8 @@ impl Core {
             store,
             lexicon,
             data,
+            connections: Default::default(),
+            playback: None,
             quick_index: None,
             session: None,
         })
@@ -452,6 +468,13 @@ impl Core {
                 keep,
                 force,
             } => cloud::backup(db, target, directory, interval_hours, keep, force),
+            Request::Pronunciation {
+                owner,
+                target,
+                directory,
+                book_id,
+                word_id,
+            } => pronunciation::play(db, owner, target, directory, book_id, word_id),
             local => db.with(|core| core.local(local)),
         }
     }
@@ -533,6 +556,13 @@ impl Core {
             | Request::SyncCheck { .. }
             | Request::RemoteDirectory { .. }
             | Request::CloudBackup { .. } => unreachable!("dispatched separately"),
+            Request::Pronunciation { .. } => unreachable!("dispatched separately"),
+            Request::StopPronunciation { owner } => {
+                if self.playback.as_ref().is_some_and(|p| p.owner == owner) {
+                    self.playback = None;
+                }
+                Ok(json!({}))
+            }
             Request::QuickBrowse { book_id, action } => self.quick_browse(&book_id, &action),
             Request::ListBooks {} => {
                 Ok(json!({"revision":self.data.revision,"books":self.book_summaries()}))

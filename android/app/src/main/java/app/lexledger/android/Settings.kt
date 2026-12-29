@@ -17,11 +17,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -42,12 +39,6 @@ import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.util.Locale
 
-private val SettingsBlue = Color(0xFF2859BE)
-private val SettingsInk = Color(0xFF172944)
-private val SettingsMuted = Color(0xFF52647A)
-private val SettingsLine = Color(0xFFDCE5F2)
-private val SettingsTint = Color(0xFFF3F7FF)
-private val SettingsWarning = Color(0xFF87500B)
 private val SettingsShape = RoundedCornerShape(16.dp)
 private val SettingsUuid = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 private val SettingsFingerprint = Regex("SHA256:[A-Za-z0-9+/]{43}")
@@ -117,26 +108,26 @@ private fun SettingsSection(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
-        Modifier.fillMaxWidth().border(1.dp, SettingsLine, SettingsShape),
+        Modifier.fillMaxWidth().border(1.dp, LedgerLine, SettingsShape),
     ) {
         Row(
             Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onToggle).padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(title, color = SettingsInk, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
+                Text(title, color = LedgerInk, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(subtitle, color = LedgerMuted, style = MaterialTheme.typography.bodySmall)
             }
             AnimatedContent(
                 targetState = expanded,
                 transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(110)) },
                 label = "settingsSectionToggle",
             ) { open ->
-                Text(if (open) "收起" else "展开", color = SettingsBlue, style = MaterialTheme.typography.labelLarge)
+                Text(if (open) "收起" else "展开", color = LedgerBlue, style = MaterialTheme.typography.labelLarge)
             }
         }
         CollapsibleSection(expanded) {
-            HorizontalDivider(color = SettingsLine)
+            HorizontalDivider(color = LedgerLine)
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
         }
     }
@@ -175,9 +166,11 @@ private fun SettingsField(
 @Composable
 private fun SettingsChoice(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     if (selected) {
-        Button(onClick = onClick, enabled = enabled, modifier = modifier, shape = RoundedCornerShape(12.dp)) { Text(label) }
+        Button(onClick = onClick, enabled = enabled, modifier = modifier, shape = RoundedCornerShape(12.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)) { Text(label) }
     } else {
-        OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier, shape = RoundedCornerShape(12.dp)) { Text(label) }
+        OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier, shape = RoundedCornerShape(12.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)) { Text(label) }
     }
 }
 
@@ -380,21 +373,15 @@ fun SettingsDialog(
         }
     }
 
-    val colors = lightColorScheme(
-        primary = SettingsBlue, onPrimary = Color.White, background = Color.White,
-        surface = Color.White, onSurface = SettingsInk, onBackground = SettingsInk,
-        outline = SettingsLine, secondary = SettingsBlue,
-    )
-
     Dialog(
         onDismissRequest = { dismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        MaterialTheme(colorScheme = colors) {
+        CompositionLocalProvider(LocalContentColor provides LedgerInk) {
             AnimatedDialogSurface(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
                     .widthIn(max = 520.dp).fillMaxWidth().heightIn(max = 760.dp),
-                shape = RoundedCornerShape(24.dp), color = Color.White, tonalElevation = 0.dp,
+                shape = RoundedCornerShape(24.dp), color = LedgerPaper, tonalElevation = 0.dp,
                 shadowElevation = 8.dp,
             ) {
                 Column {
@@ -403,39 +390,47 @@ fun SettingsDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("设置", color = SettingsInk, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                            Text("学习偏好与数据同步", color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
+                            Text("设置", color = LedgerInk, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                            Text("学习偏好与数据同步", color = LedgerMuted, style = MaterialTheme.typography.bodySmall)
                         }
                         TextButton(onClick = { dismiss() }, enabled = !busy) { Text("关闭") }
                     }
-                    HorizontalDivider(color = SettingsLine)
+                    HorizontalDivider(color = LedgerLine)
                     Column(
                         Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         if (busy) {
                             LinearProgressIndicator(Modifier.fillMaxWidth())
-                            Text("正在处理，请稍候…", color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
+                            Text("正在处理，请稍候…", color = LedgerMuted, style = MaterialTheme.typography.bodySmall)
                         }
                         if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-                        if (notice.isNotEmpty()) Text(notice, color = SettingsBlue, style = MaterialTheme.typography.bodyMedium)
+                        if (notice.isNotEmpty()) Text(notice, color = LedgerBlue, style = MaterialTheme.typography.bodyMedium)
                         if (!loaded && !busy) {
                             Button(onClick = { operation { load() } }) { Text("重新读取设置") }
                         }
                         if (loaded) {
-                            SettingsSection("学习偏好", "音标与学习日换日时间", showPreferences, !busy, { showPreferences = !showPreferences }) {
-                                Text("音标偏好", color = SettingsInk, fontWeight = FontWeight.SemiBold)
+                            SettingsSection("学习偏好", "外观、音标与换日时间", showPreferences, !busy, { showPreferences = !showPreferences }) {
+                                val appearance = LocalAppearance.current
+                                Text("外观", color = LedgerInk, fontWeight = FontWeight.SemiBold)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Appearance.entries.forEach { mode ->
+                                        SettingsChoice(mode.title, mode == appearance.mode, !busy,
+                                            { appearance.select(mode) }, Modifier.weight(1f))
+                                    }
+                                }
+                                Text("音标偏好", color = LedgerInk, fontWeight = FontWeight.SemiBold)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     SettingsChoice("美式", accent == "us", !busy, { accent = "us" }, Modifier.weight(1f))
                                     SettingsChoice("英式", accent == "uk", !busy, { accent = "uk" }, Modifier.weight(1f))
                                 }
-                                Text("换日时间", color = SettingsInk, fontWeight = FontWeight.SemiBold)
+                                Text("换日时间", color = LedgerInk, fontWeight = FontWeight.SemiBold)
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                     OutlinedButton(onClick = { hour = (hour + 23) % 24 }, enabled = !busy, modifier = Modifier.semantics { contentDescription = "上一小时" }) { Text("−") }
-                                    Text(String.format(Locale.ROOT, "%02d:00", hour), color = SettingsInk, style = MaterialTheme.typography.titleLarge)
+                                    Text(String.format(Locale.ROOT, "%02d:00", hour), color = LedgerInk, style = MaterialTheme.typography.titleLarge)
                                     OutlinedButton(onClick = { hour = (hour + 1) % 24 }, enabled = !busy, modifier = Modifier.semantics { contentDescription = "下一小时" }) { Text("+") }
                                 }
-                                Text("此时间后开始统计新一天的学习。", color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
+                                Text("此时间后开始统计新一天的学习。", color = LedgerMuted, style = MaterialTheme.typography.bodySmall)
                                 Button(onClick = {
                                     operation {
                                         call("update_settings", JSONObject().put("changes", JSONObject().put("accent", accent).put("hour", hour)))
@@ -444,12 +439,12 @@ fun SettingsDialog(
                                 }, enabled = !busy) { Text("保存学习偏好") }
                             }
                             SettingsSection("用户档案", "切换、创建或配对设备", showProfiles, !busy, { showProfiles = !showProfiles }) {
-                                Text("当前档案", color = SettingsMuted, style = MaterialTheme.typography.labelMedium)
-                                Text(profiles.find { it.id == active }?.name ?: "用户", color = SettingsInk, fontWeight = FontWeight.SemiBold)
-                                Text(active, color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
+                                Text("当前档案", color = LedgerMuted, style = MaterialTheme.typography.labelMedium)
+                                Text(profiles.find { it.id == active }?.name ?: "用户", color = LedgerInk, fontWeight = FontWeight.SemiBold)
+                                Text(active, color = LedgerMuted, style = MaterialTheme.typography.bodySmall)
                                 TextButton(onClick = { clipboard.setText(AnnotatedString(active)) }, enabled = !busy) { Text("复制档案编号") }
-                                HorizontalDivider(color = SettingsLine)
-                                Text("选择档案", color = SettingsInk, fontWeight = FontWeight.SemiBold)
+                                HorizontalDivider(color = LedgerLine)
+                                Text("选择档案", color = LedgerInk, fontWeight = FontWeight.SemiBold)
                                 profiles.forEach { profile ->
                                     Row(
                                         Modifier.fillMaxWidth().clickable(enabled = !busy) { selected = profile.id; confirmSwitch = false },
@@ -457,11 +452,11 @@ fun SettingsDialog(
                                     ) {
                                         RadioButton(selected = selected == profile.id, onClick = null, enabled = !busy)
                                         Spacer(Modifier.width(8.dp))
-                                        Text(profile.name + if (profile.id == active) "（当前）" else "", color = SettingsInk)
+                                        Text(profile.name + if (profile.id == active) "（当前）" else "", color = LedgerInk)
                                     }
                                 }
                                 if (confirmSwitch) {
-                                    Text("切换后将重新加载，原档案数据会保留。", color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
+                                    Text("切换后将重新加载，原档案数据会保留。", color = LedgerMuted, style = MaterialTheme.typography.bodySmall)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(onClick = { operation { call("select_profile", JSONObject().put("profileId", selected)); finish() } }, enabled = !busy) { Text("确认切换") }
                                         TextButton(onClick = { confirmSwitch = false }, enabled = !busy) { Text("取消") }
@@ -473,7 +468,7 @@ fun SettingsDialog(
                                 if (showCreate) {
                                     SettingsField("档案名称", profileName, { if (it.length <= 64) profileName = it }, !busy)
                                     SettingsField("源设备档案编号（可选）", pairId, { pairId = it }, !busy, "UUID")
-                                    Text("配对时填写源设备的编号，创建并切换后连接同一服务器目录。", color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
+                                    Text("配对时填写源设备的编号，创建并切换后连接同一服务器目录。", color = LedgerMuted, style = MaterialTheme.typography.bodySmall)
                                     Button(onClick = { createProfile() }, enabled = !busy && profileName.isNotBlank()) { Text("创建档案") }
                                 }
                             }
@@ -483,9 +478,9 @@ fun SettingsDialog(
                             }){
                                 if(editing==null){
                                     directories.forEach{(id,label)->
-                                        val used=id==current||id in connection.backups
+                                        val used=id==current||id in connection.backups||id==connection.audioId
                                         Text(label)
-                                        if(used) Text("使用中，取消同步或备份后可修改",color=SettingsMuted)
+                                        if(used) Text("使用中，取消同步、备份或发音后可修改",color=LedgerMuted)
                                         else Row{
                                             TextButton(enabled=!busy,onClick={
                                                 editing=id;syncName=label.substringAfter(" · ");useSftp=label.startsWith("SFTP")
@@ -505,15 +500,15 @@ fun SettingsDialog(
                                 }
                                 if (!useSftp) {
                                     SettingsField("WebDAV 服务根地址", davUrl, { davUrl = it; allowHttp = false }, !busy, "https://dav.example.org/lexledger/")
-                                    Text("省略协议时默认使用 HTTPS。请勿在地址中填写密钥。", color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
+                                    Text("省略协议时默认使用 HTTPS。请勿在地址中填写密钥。", color = LedgerMuted, style = MaterialTheme.typography.bodySmall)
                                     if (davUrl.trim().startsWith("http://", ignoreCase = true)) {
                                         Row(
-                                            Modifier.fillMaxWidth().background(Color(0xFFFFF5E5), RoundedCornerShape(12.dp))
+                                            Modifier.fillMaxWidth().background(LedgerGoldSoft, RoundedCornerShape(12.dp))
                                                 .clickable(enabled = !busy) { allowHttp = !allowHttp }.padding(8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Checkbox(checked = allowHttp, onCheckedChange = { allowHttp = it }, enabled = !busy)
-                                            Text("我了解 HTTP 会明文传输账号、密码和学习数据，仍要使用。", color = SettingsWarning, style = MaterialTheme.typography.bodySmall)
+                                            Text("我了解 HTTP 会明文传输账号、密码和学习数据，仍要使用。", color = LedgerGold, style = MaterialTheme.typography.bodySmall)
                                         }
                                     }
                                     SettingsField("账号", davUser, { davUser = it }, !busy)
@@ -523,7 +518,7 @@ fun SettingsDialog(
                                     SettingsField("端口", port, { port = it }, !busy, number = true)
                                     SettingsField("账号", sshUser, { sshUser = it }, !busy)
                                     SettingsField("服务器 SHA256 指纹", fingerprint, { fingerprint = it }, !busy, "SHA256:…")
-                                    Text("请通过可信渠道核对服务器主机密钥指纹。", color = SettingsMuted, style = MaterialTheme.typography.bodySmall)
+                                    Text("请通过可信渠道核对服务器主机密钥指纹。", color = LedgerMuted, style = MaterialTheme.typography.bodySmall)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         SettingsChoice("密码", !useKey, !busy, { useKey = false; clearSecrets() }, Modifier.weight(1f))
                                         SettingsChoice("SSH 私钥", useKey, !busy, { useKey = true; clearSecrets() }, Modifier.weight(1f))
@@ -536,12 +531,80 @@ fun SettingsDialog(
                                         SettingsField("SFTP 密码", password, { password = it }, !busy, secret = true)
                                     }
                                 }
-                                Text("凭据只在本机加密保存，所有词书共用。服务器可读取同步与备份内容。",color=SettingsMuted)
+                                Text("凭据只在本机加密保存，所有词书共用。服务器可读取同步与备份内容。",color=LedgerMuted)
                                 Row{
                                     TextButton(onClick={editing=null;clearSecrets()},enabled=!busy){Text("取消")}
                                     Button(onClick={sync()},enabled=!busy){Text("保存服务器")}
                                 }
                                 }
+                            }
+                            val audioAvailable = directories.isNotEmpty()
+                            val audioSubtitle = when {
+                                connection.audioId.isEmpty() -> if (audioAvailable) "未开启" else "请先添加文件服务器"
+                                connection.audioDirectory.isEmpty() -> "未配置目录"
+                                else -> directories[connection.audioId] ?: "未开启"
+                            }
+                            SettingsSection("单词发音", audioSubtitle, panel == "单词发音", audioAvailable && !busy, {
+                                panel = if (panel == "单词发音") "" else "单词发音"
+                            }) {
+                                var audioId by remember { mutableStateOf(connection.audioId) }
+                                var audioPath by remember { mutableStateOf(connection.audioDirectory) }
+                                var audioPicker by remember { mutableStateOf("") }
+                                Text("独立于同步和备份。选择服务器和目录后才能开启；未配置时不播放发音。", color = LedgerMuted, style = MaterialTheme.typography.bodySmall)
+                                Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { audioId = "" }, verticalAlignment = Alignment.CenterVertically) {
+                                    RadioButton(audioId.isEmpty(), { audioId = "" }, enabled = !busy)
+                                    Text("关闭单词发音")
+                                }
+                                directories.forEach { (k, label) ->
+                                    val selected = audioId == k
+                                    Row(Modifier.fillMaxWidth().clickable(enabled = !busy) {
+                                        if (audioId != k) {
+                                            audioId = k
+                                            audioPath = ""
+                                        }
+                                    }, verticalAlignment = Alignment.CenterVertically) {
+                                        RadioButton(selected, {
+                                            if (audioId != k) {
+                                                audioId = k
+                                                audioPath = ""
+                                            }
+                                        }, enabled = !busy)
+                                        Text(label)
+                                    }
+                                    if (selected) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            OutlinedTextField(audioPath, { audioPath = it }, Modifier.weight(1f),
+                                                label = { Text("发音资源目录") },
+                                                placeholder = { Text("例如 wiktionary-ipa-audio-en") }, singleLine = true)
+                                            TextButton(onClick = { audioPicker = k }, enabled = !busy) { Text("浏览") }
+                                        }
+                                    }
+                                }
+                                if (audioPicker.isNotEmpty()) RemotePicker(call, connection, audioPicker, audioPath) { result ->
+                                    if (result != null) audioPath = result
+                                    audioPicker = ""
+                                }
+                                Text("请选择 wiktionary-ipa-audio-en 的根目录（其中包含 metadata.jsonl 和 audio 文件夹）。", color = LedgerMuted, style = MaterialTheme.typography.bodySmall)
+                                Text("可直接粘贴目录路径。", color = LedgerMuted, style = MaterialTheme.typography.bodySmall)
+                                Button(enabled = !busy, onClick = {
+                                    operation {
+                                        if (audioId.isNotEmpty()) {
+                                            val value = audioPath.trim()
+                                            if (value.isEmpty()) {
+                                                error = "请选择包含 metadata.jsonl 和 audio 的根目录，或关闭单词发音。"
+                                                return@operation
+                                            }
+                                            if (value.contains("://") || value.contains('\\') || value.split('/').any { it == "." || it == ".." } ||
+                                                (directories[audioId]?.startsWith("SFTP") == true && !value.startsWith("/"))) {
+                                                error = "请检查目录，SFTP 需要绝对路径。"
+                                                return@operation
+                                            }
+                                            connection.saveAudio(audioId, value)
+                                        } else connection.saveAudio("", "")
+                                        panel = ""
+                                        notice = "已保存单词发音设置"
+                                    }
+                                }) { Text("保存设置") }
                             }
                             for(backup in listOf(false,true))key(backup){
                                 val title=if(backup)"定时备份" else "实时同步"
@@ -560,11 +623,11 @@ fun SettingsDialog(
                                     var keep by remember {mutableIntStateOf(connection.keep)}
                                     var picker by remember {mutableStateOf("")}
                                     if(!backup){
-                                        Text("请尽量一次只在一台设备上学习，换设备前先同步。",color=SettingsMuted)
+                                        Text("请尽量一次只在一台设备上学习，换设备前先同步。",color=LedgerMuted)
                                         Row(Modifier.fillMaxWidth().clickable{id=""},verticalAlignment=Alignment.CenterVertically){
                                             RadioButton(id.isEmpty(),{id=""});Text("关闭实时同步")
                                         }
-                                    }else Text("可多选。应用运行时定时备份，错过的任务在下次打开时补做。",color=SettingsMuted)
+                                    }else Text("可多选。应用运行时定时备份，错过的任务在下次打开时补做。",color=LedgerMuted)
                                     directories.forEach{(k,label)->
                                         val selected=if(backup)paths[k]!=null else id==k
                                         val toggle:()->Unit={if(backup)paths=paths+(k to if(selected)null else "") else id=k}
@@ -580,7 +643,7 @@ fun SettingsDialog(
                                                 TextButton(onClick={picker=k}){Text("浏览")}
                                             }
                                             if(!paths[k].isNullOrEmpty())TextButton(onClick={paths=paths+(k to "")}){Text("恢复默认")}
-                                            if(backup)connection.status(k)?.let{Text(it,color=SettingsMuted)}
+                                            if(backup)connection.status(k)?.let{Text(it,color=LedgerMuted)}
                                         }
                                     }
                                     if(picker.isNotEmpty())RemotePicker(call,connection,picker,paths[picker].orEmpty()){result->
@@ -591,7 +654,7 @@ fun SettingsDialog(
                                         ScheduleChoice("备份间隔（小时）",hours,listOf(1,6,24,168)){hours=it}
                                         ScheduleChoice("保留份数",keep,listOf(7,15,30,60,90)){keep=it}
                                     }
-                                    Text("可直接粘贴路径，留空使用默认目录。",color=SettingsMuted)
+                                    Text("可直接粘贴路径，留空使用默认目录。",color=LedgerMuted)
                                     Button(enabled=!busy,onClick={
                                         operation{
                                             fun clean(v:String)=v.split('/').filter{it.isNotEmpty()}.joinToString("/")

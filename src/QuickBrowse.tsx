@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Eye, EyeOff, RotateCcw } from 'lucide-react'
 import { desktopCall } from './apiClient'
+import { usePronunciation } from './pronunciation'
 
 type Brief = { word: string; wordId: string }
 type Frame = {
@@ -17,6 +18,9 @@ export function QuickBrowse({ bookId, close }: { bookId: string; close: () => vo
   const [error, setError] = useState('')
   const busy = useRef(false)
   const area = useRef<HTMLElement>(null)
+  const replayPronunciation = usePronunciation(
+    frame?.current ? { bookId, wordId: frame.current.wordId } : undefined,
+  )
   useLayoutEffect(() => {
     if (area.current) area.current.scrollTop = 0
   }, [frame?.current?.wordId, error])
@@ -91,7 +95,12 @@ export function QuickBrowse({ bookId, close }: { bookId: string; close: () => vo
                 <ChevronLeft />
                 <span>{frame.previous?.word}</span>
               </button>
-              <strong aria-live="polite" key={frame.current.wordId}>
+              <strong
+                aria-live="polite"
+                key={frame.current.wordId}
+                title="播放发音"
+                onClick={replayPronunciation}
+              >
                 {frame.current.word}
               </strong>
               <button aria-label="下一个单词" disabled={!frame.next} onClick={() => move('next')}>

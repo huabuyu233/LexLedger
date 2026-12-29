@@ -2,6 +2,25 @@
 
 跨平台学习逻辑、词书导入、FSRS 调度和 SQLite 存储。Rust 入口为 `service::Core::open(user_db, lexicon_db)`，通过 `call_json` 交换 JSON。用户库与只读内置词库使用不同路径，首次打开时创建词库。桌面和移动端的原生绑定负责传递字符串及管理 Core 生命周期。
 
+## 离线发音索引
+
+在仓库根目录执行以下命令。构建器只读本地的 Reza2kn/wiktionary-ipa-audio-en 数据集和内置词库，用临时文件构建并校验索引，成功后再替换旧索引。准备数据时保留原始 `metadata.jsonl` 和 `audio/` 目录结构。数据集与发音索引均不随代码提交。
+
+```powershell
+cargo run --locked --manifest-path crates/lexledger-core/Cargo.toml --example index_audio -- "单词发音/wiktionary-ipa-audio-en" "单词发音/发音索引.sqlite"
+python scripts/build-pronunciation-index.py
+cargo test --locked --manifest-path crates/lexledger-core/Cargo.toml --example index_audio -- --include-ignored
+```
+
+- `words` 收录三个内置来源的词形并集，保留大小写，沿用 `stable_id("global-word", key)`。不同词书的学习记录仍按原有的 membership ID 分开。
+- `readings` 按 `Lexicon::lookup` 的实际优先级保留各口音的读音顺序。`audio` 以文件内容的 SHA-256 小写十六进制值生成 `stable_id("audio-sha256", hash)`，相同内容共用 UUID。`files` 保存原文件相对路径与来源链接。若移动整个目录，只需更换根目录。单文件改名时仍须同步更新路径。
+- `recordings` 用单词 UUID、口音、规范化音标关联音频 UUID，只纳入本地内置词形和明确的英美口音。相同内容有多种音标或不一致标签的录音隔离在 `audio.ambiguous=1`。`matches` 视图仅列出与内置读音一致的关联，`ordinal=1` 表示默认读音。
+- 通过 `audio::AudioIndex::open` 只读打开，调用 `by_id` 或 `lookup`，口音为 `us` 或 `uk`，传入词书提供的单个音标或 `None`。指定音标时只取同音标录音，留空时只取第一读音。未匹配返回 `None`。返回的文件路径相对于数据集根目录。
+
+客户端使用 `lexicons/pronunciation.tsv.gz`，不加载构建时的 SQLite。发布索引仅从 `matches` 导出，排除只有词书指定音标才可能命中、却没有内置读音依据的候选。每行包含词形 UUID、口音、读音序号、规范化音标、录音 UUID、原始相对路径、SHA-256 和字节数。匹配依据是元数据，未逐条听辨。原数据版本为 [6fddef7](https://huggingface.co/datasets/Reza2kn/wiktionary-ipa-audio-en/tree/6fddef704d13100a74e908872e339ea22a8aaaa6)。源词条和文件归属可通过原始 metadata.jsonl 的 source_page 和 audio_url 查找。录音授权按各 Commons 文件分别核实。
+
+`pronunciation` 接收 bookId、wordId、owner、target 和 directory。返回校验后的本地缓存路径或空对象。调用 `stop_pronunciation` 时携带最后一次的 owner，可停止对应预取任务。远程传输在数据库锁外进行。同步和发音在相同连接配置下共享短期连接池，目录分别解析，池中最多保留两台服务器，空闲 35 秒后释放。
+
 ## 请求与响应
 
 请求包含 `apiVersion`、`method`、`params`。当前版本为 1。

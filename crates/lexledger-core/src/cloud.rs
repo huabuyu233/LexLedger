@@ -7,13 +7,26 @@ use super::{
 use flate2::{write::GzEncoder, Compression};
 use std::{future::Future, time::Duration};
 
+// A single live reactor keeps pooled HTTPS sockets and SFTP channels usable
+// between short foreground requests and background prefetches.
+pub(super) fn runtime() -> Result<&'static tokio::runtime::Runtime> {
+    static RUNTIME: std::sync::OnceLock<std::io::Result<tokio::runtime::Runtime>> =
+        std::sync::OnceLock::new();
+    RUNTIME
+        .get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+        })
+        .as_ref()
+        .map_err(|e| storage(e.to_string()))
+}
+
 pub(super) fn run<F: Future<Output = Result<Value>> + Send>(seconds: u64, job: F) -> Result<Value> {
     std::thread::scope(|s| {
         s.spawn(move || {
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .map_err(|e| storage(e.to_string()))?;
+            let rt = runtime()?;
             rt.block_on(async {
                 tokio::time::timeout(Duration::from_secs(seconds), job)
                     .await
