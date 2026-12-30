@@ -19,7 +19,6 @@ export type Directories = {
   audio?: { id: string; directory: string }
 }
 export type SyncRequest = {
-  startup?: boolean
   review?: Prompt
 }
 type Decision = { token: string; choice: 'local' | 'cloud' }
@@ -90,7 +89,6 @@ export async function serverCall<T>(entry: Saved, method: string, params: object
   )
 }
 async function check(
-  request: SyncRequest,
   decision?: Decision,
   background = false,
   deferIncoming = false,
@@ -101,7 +99,6 @@ async function check(
   return serverCall<Result>(entry, 'sync_check', {
     directory: entry.syncPath,
     decision,
-    startup: !!request.startup,
     background,
     deferIncoming,
   })
@@ -125,12 +122,12 @@ export async function checkInBackground(review: (prompt: Prompt) => void, defer 
   const id = deviceDirectories().active
   running = true
   try {
-    const result = await check({}, undefined, true, defer || !!ledger.session)
+    const result = await check(undefined, true, defer || !!ledger.session)
     retrying = false
     if (deviceDirectories().active !== id) return
     if ('token' in result) {
       paused = true
-      review(result)
+      if (result.status === 'conflict') review(result)
     } else if (result.received && !ledger.session) {
       await ledger.load()
       ledger.onChange()
@@ -195,17 +192,13 @@ export function DeviceSync({ request, close }: { request: SyncRequest; close: ()
     setBusy(true)
     setPrompt(undefined)
     try {
-      const result = await check(request, decision)
+      const result = await check(decision)
       paused = 'token' in result || result.deferred > 0
       retrying = false
       if ('token' in result) {
         setPrompt(result)
       } else {
         if (result.received) await native!.load()
-        if (request.startup && !decision) {
-          close()
-          return
-        }
         setMessage(
           result.status === 'equal'
             ? '本地与云端一致。'

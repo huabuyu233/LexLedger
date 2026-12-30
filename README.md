@@ -4,11 +4,11 @@
 
 **Windows / Android 预览版 · 独立 Rust 核心 · [PolyForm Noncommercial 1.0.0](LICENSE)**
 
-Windows 与 Android 手机、平板共用 [Rust 核心](crates/lexledger-core)。发布版 v0.1.5 提供正序背诵、乱序背诵、快速刷词、实时同步和定时备份。浏览器入口只用于界面开发。
+Windows 与 Android 手机、平板共用 [Rust 核心](crates/lexledger-core)。发布版 v0.1.5.1 提供正序背诵、乱序背诵、快速刷词、实时同步和定时备份。浏览器入口只用于界面开发。
 
 ## 第一次使用
 
-Windows 10/11 x64 用户可从 [GitHub Releases](https://github.com/huabuyu233/LexLedger/releases) 获取 `LexLedger_0.1.5_x64-setup.exe` 安装程序；已有便携版时，双击 `单词簿.exe` 并保留同目录的 `portable.flag`。Android 8.0 及以上 64 位 ARM 手机和平板使用同一个 APK：`LexLedger_0.1.5_android.apk`（正式发布签名，可直接覆盖升级 v0.1.4），无需单独的平板安装包。从仓库获取源码的用户请先按[构建说明](#从源码构建)生成程序。
+Windows 10/11 x64 用户可从 [GitHub Releases](https://github.com/huabuyu233/LexLedger/releases) 获取 `LexLedger_0.1.5.1_x64-setup.exe` 安装程序；已有便携版时，双击 `单词簿.exe` 并保留同目录的 `portable.flag`。Android 8.0 及以上 64 位 ARM 手机和平板使用同一个 APK：`LexLedger_0.1.5.1_android.apk`（正式发布签名，可直接覆盖升级 v0.1.5），无需单独的平板安装包。从仓库获取源码的用户请先按[构建说明](#从源码构建)生成程序。
 
 首次打开时书架为空。可以把下面几行粘贴到「粘贴词表」，确认预览后点击「新建词书」。
 
@@ -114,7 +114,7 @@ Windows 最近六次作答可以点击结果改判；Android 手机可向左滑�
 请尽量一次只在一台设备上学习，换设备前先同步。先在设置中添加并命名文件服务器，再选择用途。添加连接不会自动开启同步。
 
 - WebDAV 填服务根地址和相对目录。SFTP 使用绝对路径，Windows 也可选择本机 SSH 配置。目录可浏览、新建或粘贴。留空默认在 WebDAV 服务根目录或 SFTP 登录主目录下使用 `单词簿/同步` 和 `单词簿/备份`。
-- 实时同步只选一台服务器，所有词书共用。启动检查时上传前确认。运行中本机改动稍后自动上传，约每 30 秒检查云端。背诵时推迟接收，遇到冲突时可以选择保留本地、云端或暂不同步。
+- 实时同步只选一台服务器，所有词书共用。启动后立即在后台静默检查，之后约每 30 秒检查一次。已确认的目录自动同步无冲突改动。首次上传若仍待确认，请在设置中点「立即检查」。背诵时推迟接收，遇到冲突时可以选择保留本地、云端或暂不同步。
 - 定时备份可选多个服务器。各自保存完整的 SQLite 压缩副本（.db.gz），仅清理本机登记的过期备份。可解压为数据库后离线核验。应用下次运行时补做已到期的备份。
 - Windows 使用 DPAPI，Android 使用 Android Keystore 加密保存连接。服务端可读取同步内容。应用退出或被系统挂起时不会定时同步。详见[同步协议及限制](crates/lexledger-core/README.md#增量同步)。
 
@@ -147,7 +147,7 @@ pwsh -NoProfile -File ./dev.ps1 installer
 pwsh -NoProfile -File ./dev.ps1 release
 ```
 
-安装包输出为 `release/LexLedger_0.1.5_x64-setup.exe`（NSIS）。便携版输出为 `release/单词簿.exe`，保留已有的 `release/data/`。构建便携版前请关闭正在运行的同路径程序。安装程序按当前 Windows 用户安装，支持选择安装目录。
+安装包输出为 `release/LexLedger_0.1.5.1_x64-setup.exe`（NSIS）。便携版输出为 `release/单词簿.exe`，保留已有的 `release/data/`。构建便携版前请关闭正在运行的同路径程序。安装程序按当前 Windows 用户安装，支持选择安装目录。
 
 Android 客户端在 `android/`，使用 Android Studio 或 Gradle 构建；需要先生成 UniFFI Kotlin 绑定与 `arm64-v8a`、`x86_64` 两个 ABI 的 `liblexledger_bindings.so`，分别放入 `.local/android/generated` 和 `.local/android/jniLibs`。最低 API 26，仅包含 64 位 ABI。发布包需要签名证书；Gradle 从环境变量 `LEXLEDGER_KEYSTORE_PATH`、`LEXLEDGER_KEY_ALIAS`、`LEXLEDGER_KEYSTORE_PASSWORD`、`LEXLEDGER_KEY_PASSWORD` 读取发布签名配置，证书和密码不提交到仓库。未配置发布签名时生成的是调试签名或未签名包，不应作为正式发布包分发。
 

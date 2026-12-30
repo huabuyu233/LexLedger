@@ -178,6 +178,7 @@ private fun SettingsChoice(label: String, selected: Boolean, enabled: Boolean, o
 fun SettingsDialog(
     call: suspend (String, JSONObject) -> JSONObject,
     connection: DeviceConnection,
+    syncNeedsApproval: Boolean,
     onSync: (JSONObject?, Boolean, String) -> Unit,
     onReload: () -> Unit,
     close: () -> Unit,
@@ -612,6 +613,7 @@ fun SettingsDialog(
                                 val subtitle=when{
                                     !available->"请先添加文件服务器"
                                     backup->"已选择 ${connection.backups.size} 台"
+                                    current.isNotEmpty() && syncNeedsApproval -> "首次上传待确认，请点「立即检查」"
                                     else->directories[current]?:"未开启"
                                 }
                                 SettingsSection(title,subtitle,panel==title,available&&!busy,{

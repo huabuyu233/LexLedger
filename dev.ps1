@@ -35,9 +35,11 @@ switch($Task){
     if ($LASTEXITCODE) {exit $LASTEXITCODE}
     New-Item -ItemType Directory -Force -Path "$PSScriptRoot/release" | Out-Null
     $version=(Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
-    $installer=Get-ChildItem -LiteralPath "$work/target/release/bundle/nsis" -Filter "*${version}*setup.exe" -File
-    if (!$installer) { throw "No installer produced for version $version" }
-    $installer | Copy-Item -Destination "$PSScriptRoot/release" -Force
+    # Numeric SemVer build metadata is the fourth component of the public Windows version.
+    $releaseVersion=$version -replace '\+([0-9]+)$', '.$1'
+    $installer="$work/target/release/bundle/nsis/LexLedger_${version}_x64-setup.exe"
+    if (!(Test-Path -LiteralPath $installer)) { throw "No installer produced for version $version" }
+    Copy-Item -LiteralPath $installer -Destination "$PSScriptRoot/release/LexLedger_${releaseVersion}_x64-setup.exe" -Force
   }
   "build" {npm.cmd run desktop}
   "release" {

@@ -102,6 +102,7 @@ data class LedgerUiState(
     val plan: PlanStats = PlanStats(),
     val quick: QuickBrowseState? = null,
     val sync: SyncDialogState? = null,
+    val syncNeedsApproval: Boolean = false,
     val study: StudySummary? = null,
     val sessionRows: List<SessionRow> = emptyList(),
     val activeRow: SessionRow? = null,
@@ -178,7 +179,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     init {
         viewModelScope.launch {
             refreshAllNow(initial = true)
-            if (_state.value.fatalError == null && connection.saved) sync(startup = true)
+            checkInBackground()
         }
     }
 
@@ -195,19 +196,25 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         sync(pendingTarget, decision = decision)
     }
 
-    fun sync(target: JSONObject? = null, remember: Boolean = false, startup: Boolean = false, decision: JSONObject? = null, name: String = "", background: Boolean = false) {
+    fun sync(target: JSONObject? = null, remember: Boolean = false, decision: JSONObject? = null, name: String = "", background: Boolean = false) {
         if (checking) return
         checking = true
-        if (!background) _state.update { it.copy(sync = SyncDialogState(busy = true)) }
+        if (!background) _state.update { it.copy(sync = SyncDialogState(busy = true), syncNeedsApproval = false) }
         viewModelScope.launch {
             try {
                 val credentials = target ?: withContext(Dispatchers.IO) { connection.read() }
-                val params = JSONObject().put("target", credentials).put("startup", startup).put("decision", decision)
+                val params = JSONObject().put("target", credentials).put("decision", decision)
                 val serverId=connection.active
                 params.put("directory",connection.path(serverId,false))
                 params.put("deferIncoming", _state.value.study!=null || _state.value.quick!=null)
                 val result = repository.call("sync_check", params.put("background", background))
                 if(background && (serverId!=connection.active || result.optString("status")=="deferred")) return@launch
+                // Never turn an unconfirmed first upload into consent on launch.
+                if (background && result.optString("status") == "confirm") {
+                    paused = true
+                    _state.update { it.copy(syncNeedsApproval = true) }
+                    return@launch
+                }
                 val saveFailed = remember && withContext(Dispatchers.IO) {
                     runCatching { connection.save(credentials, name) }.isFailure
                 }
@@ -222,13 +229,12 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                     val deferred = result.optInt("deferred")
                     if (!background) paused = deferred > 0
                     if (received > 0 && _state.value.study==null) refreshAllNow(initial = false)
+                    if (background) return@launch
                     val message = when {
                         warning != null -> warning
-                        background -> null
                         deferred > 0 -> "已下载 $received 项，另有 $deferred 项本地改动暂未上传。"
                         received + sent > 0 -> "已下载 $received 项，上传 $sent 项。"
-                        !startup -> "本地与云端一致。"
-                        else -> null
+                        else -> "本地与云端一致。"
                     }
                     _state.update { it.copy(sync = null, notice = message) }
                 }

@@ -2,7 +2,7 @@ import { flushSync } from 'react-dom'
 import { useStudyWindow, rowHeight } from './studyWindow'
 import { DataDirectorySettings } from './DataDirectorySettings'
 import { ProfileSyncSettings } from './ProfileSyncSettings'
-import { DeviceSync, backupsDue, checkInBackground, hasDeviceConnection, type SyncRequest } from './DeviceSync'
+import { DeviceSync, backupsDue, checkInBackground, type SyncRequest } from './DeviceSync'
 import { QuickBrowse } from './QuickBrowse'
 import { usePronunciation } from './pronunciation'
 import { createRoot } from 'react-dom/client'
@@ -804,9 +804,7 @@ function useAppearance() {
 
 function App() {
   const appearance = useAppearance()
-  const [sync, setSync] = useState<SyncRequest | null>(() =>
-    desktop && hasDeviceConnection() ? { startup: true } : null,
-  )
+  const [sync, setSync] = useState<SyncRequest | null>(null)
   const [dataBusy, setDataBusy] = useState(false)
   const [quick, setQuick] = useState(false)
   const [nativePage, setNativePage] = useState<{
@@ -847,6 +845,7 @@ function App() {
     window.addEventListener('lexledger-change',changed)
     const timer=window.setInterval(run,30000)
     const backupTimer=window.setInterval(()=>void backupsDue(),60000)
+    run()
     void backupsDue()
     return ()=>{clearTimeout(pending);clearInterval(timer);clearInterval(backupTimer);window.removeEventListener('lexledger-change',changed)}
   },[])

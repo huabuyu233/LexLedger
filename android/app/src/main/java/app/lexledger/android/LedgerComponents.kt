@@ -996,7 +996,7 @@ fun LedgerDrawer(
             DrawerAction("导入词书", onPickFile)
             DrawerAction("设置与同步", onOpenSettings)
             Text(
-                "单词簿 LexLedger · 0.1.5",
+                "单词簿 LexLedger · 0.1.5.1",
                 color = LedgerMuted.copy(alpha = 0.8f),
                 fontSize = 11.sp,
                 modifier = Modifier.padding(start = 8.dp, top = 4.dp),

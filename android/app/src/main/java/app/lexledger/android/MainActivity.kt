@@ -318,6 +318,7 @@ private fun LexLedgerRoot(vm: LedgerViewModel = viewModel()) {
         SettingsDialog(
             call = { method, params -> vm.call(method, params) },
             connection = vm.connection,
+            syncNeedsApproval = state.syncNeedsApproval,
             onSync = { target, remember, name ->
                 showSettings = false
                 vm.sync(target, remember, name = name)
