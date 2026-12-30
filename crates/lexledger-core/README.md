@@ -4,7 +4,7 @@
 
 ## 离线发音索引
 
-在仓库根目录执行以下命令。构建器只读本地的 Reza2kn/wiktionary-ipa-audio-en 数据集和内置词库，用临时文件构建并校验索引，成功后再替换旧索引。准备数据时保留原始 `metadata.jsonl` 和 `audio/` 目录结构。数据集与发音索引均不随代码提交。
+在仓库根目录执行以下命令。构建器只读本地的 Reza2kn/wiktionary-ipa-audio-en 数据集和内置词库，用临时文件构建并校验索引，成功后再替换旧索引。准备数据时保留原始 `metadata.jsonl` 和 `audio/` 目录结构。导出时还需将 B 版生成器的完整 `index.sqlite` 放到 `单词发音/us-b-v1/`。仓库已包含两个运行时索引，正常编译无需重新生成，也无需下载录音。原始数据集和 SQLite 不随代码提交。
 
 ```powershell
 cargo run --locked --manifest-path crates/lexledger-core/Cargo.toml --example index_audio -- "单词发音/wiktionary-ipa-audio-en" "单词发音/发音索引.sqlite"
@@ -13,11 +13,14 @@ cargo test --locked --manifest-path crates/lexledger-core/Cargo.toml --example i
 ```
 
 - `words` 收录三个内置来源的词形并集，保留大小写，沿用 `stable_id("global-word", key)`。不同词书的学习记录仍按原有的 membership ID 分开。
-- `readings` 按 `Lexicon::lookup` 的实际优先级保留各口音的读音顺序。`audio` 以文件内容的 SHA-256 小写十六进制值生成 `stable_id("audio-sha256", hash)`，相同内容共用 UUID。`files` 保存原文件相对路径与来源链接。若移动整个目录，只需更换根目录。单文件改名时仍须同步更新路径。
-- `recordings` 用单词 UUID、口音、规范化音标关联音频 UUID，只纳入本地内置词形和明确的英美口音。相同内容有多种音标或不一致标签的录音隔离在 `audio.ambiguous=1`。`matches` 视图仅列出与内置读音一致的关联，`ordinal=1` 表示默认读音。
-- 通过 `audio::AudioIndex::open` 只读打开，调用 `by_id` 或 `lookup`，口音为 `us` 或 `uk`，传入词书提供的单个音标或 `None`。指定音标时只取同音标录音，留空时只取第一读音。未匹配返回 `None`。返回的文件路径相对于数据集根目录。
+- `audio` 以文件内容的 SHA-256 小写十六进制值生成 `stable_id("audio-sha256", hash)`，相同内容共用 UUID。`files` 保存原文件相对路径与来源链接。移动整个目录无需重建索引，改动单个文件名需更新路径。
+- v2 的 `recordings` 以单词 UUID 和口音为主键，每词每种口音最多一个文件。只看录音的英美口音标签，标签为空才识别原始文件名中的 `En-us-`、`En-uk-` 前缀。优先原拼写。仅首字母大写且原词未收录时尝试小写词条。相同拼写优先通用口音，其次地区口音、文件名推断，优先级相同按相对路径排序。音标和词性不参与选择。
+- `audio::AudioIndex::open` 只读打开 v2 索引。`by_id(id, accent)` 和 `lookup(word, accent)` 仅返回所选口音（`us` 或 `uk`）的录音。缺失返回 `None`。旧版构建库需要先用上方命令重新生成。
+- 导出脚本同时生成 `单词发音/索引报告/` 下的录音匹配明细、美式缺口和英式缺口 CSV。缺口按内置词条逐口音统计，包含没有音标的词条，并非经人工审校的合成任务。
 
-客户端使用 `lexicons/pronunciation.tsv.gz`，不加载构建时的 SQLite。发布索引仅从 `matches` 导出，排除只有词书指定音标才可能命中、却没有内置读音依据的候选。每行包含词形 UUID、口音、读音序号、规范化音标、录音 UUID、原始相对路径、SHA-256 和字节数。匹配依据是元数据，未逐条听辨。原数据版本为 [6fddef7](https://huggingface.co/datasets/Reza2kn/wiktionary-ipa-audio-en/tree/6fddef704d13100a74e908872e339ea22a8aaaa6)。源词条和文件归属可通过原始 metadata.jsonl 的 source_page 和 audio_url 查找。录音授权按各 Commons 文件分别核实。
+客户端的真人录音使用 `lexicons/pronunciation.tsv.gz`，不加载构建时的 SQLite。每行依次包含词形 UUID、口音、录音 UUID、原始相对路径、SHA-256 和字节数。Windows 和 Android 的原生库都需在生成索引后重新编译。匹配依据是元数据，未逐条听辨。原数据版本为 [6fddef7](https://huggingface.co/datasets/Reza2kn/wiktionary-ipa-audio-en/tree/6fddef704d13100a74e908872e339ea22a8aaaa6)。源词条和文件归属可通过原始 metadata.jsonl 的 source_page 和 audio_url 查找。录音授权按各 Commons 文件分别核实。
+
+补充索引 `lexicons/us-b-v1.bin` 只包含未匹配真人美音的词条。导出时校验 UUID、口音、目录、字节数及覆盖范围。按词形 UUID 升序排列，每条 52 字节，依次为 UUID 的 16 个网络序字节、SHA-256 的 32 个字节和小端 u32 文件长度。运行时二分查找并还原音频 UUID 和 `us-b-v1/audio/前两位/无连字符词形UUID.mp3`。英式没有合成回退。两种来源使用同一缓存和内容校验流程。
 
 `pronunciation` 接收 bookId、wordId、owner、target 和 directory。返回校验后的本地缓存路径或空对象。调用 `stop_pronunciation` 时携带最后一次的 owner，可停止对应预取任务。远程传输在数据库锁外进行。同步和发音在相同连接配置下共享短期连接池，目录分别解析，池中最多保留两台服务器，空闲 35 秒后释放。
 

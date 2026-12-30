@@ -294,7 +294,7 @@ export function AudioChoice({
       const path = current.directory.trim()
       if (!entry) return say('请选择用于单词发音的服务器。')
       if (!path)
-        return say('请选择包含 metadata.jsonl 和 audio 的 wiktionary-ipa-audio-en 根目录。')
+        return say('请选择发音库目录。')
       if (
         path.includes('://') ||
         path.includes('\\') ||
@@ -331,8 +331,7 @@ export function AudioChoice({
         ) : (
           <>
             <p className="profile-sync-hint profile-sync-confirm">
-              请选择包含 metadata.jsonl 和 audio 的 wiktionary-ipa-audio-en
-              根目录，也可粘贴路径。
+              请选择「单词发音」目录，其中可放置 wiktionary-ipa-audio-en 和 us-b-v1。原有词库路径仍可使用。
             </p>
             <label>
               <input
@@ -362,7 +361,7 @@ export function AudioChoice({
                     <label className="profile-sync-field">
                       发音目录
                       <input
-                        placeholder="例如 /wiktionary-ipa-audio-en"
+                        placeholder="例如 /单词发音"
                         value={draft.audio?.directory ?? ''}
                         onChange={(ev) =>
                           set({

@@ -1,14 +1,10 @@
 //! Offline builder for Reza2kn/wiktionary-ipa-audio-en. No network or user DB.
-use lexledger_core::{
-    audio::{ipa_key, AudioIndex},
-    lexicon::Lexicon,
-    model::stable_id,
-};
+use lexledger_core::{audio::AudioIndex, lexicon::Lexicon, model::stable_id};
 use rusqlite::{params, Connection};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, HashMap},
     fs,
     io::{BufRead, BufReader},
     path::Path,
@@ -21,10 +17,10 @@ struct Row {
     file_name: String,
     audio_id: String,
     word: String,
-    ipa: String,
     lang_code: String,
     audio_tags: Vec<String>,
-    ipa_tags: Vec<String>,
+    #[serde(default)]
+    audio_filename: String,
     audio_url: String,
     source_page: String,
 }
@@ -65,48 +61,40 @@ const OTHER: &[&str] = &[
     "South-Africa",
     "Pakistan",
 ];
-const EXCLUDE: &[&str] = &[
-    "archaic",
-    "obsolete",
-    "rare",
-    "dialectal",
-    "dated",
-    "nonstandard",
-    "uncommon",
-];
-
 fn has(tags: &[String], group: &[&str]) -> bool {
     tags.iter().any(|t| group.contains(&t.as_str()))
 }
 
-fn accent(row: &Row) -> Option<&'static str> {
+// Only the recording's own label determines its accent. Prefer general labels
+// to regional variants. Use explicit filename prefixes only for untagged audio.
+fn accent(row: &Row) -> Option<(&'static str, i64)> {
     let a = &row.audio_tags;
-    let i = &row.ipa_tags;
-    if row.lang_code != "en" || has(a, EXCLUDE) || has(i, EXCLUDE) || has(a, OTHER) {
+    if row.lang_code != "en" || has(a, OTHER) {
         return None;
     }
+    if a.is_empty() {
+        let name = row.audio_filename.to_ascii_lowercase();
+        return if name.starts_with("en-us-") {
+            Some(("us", 2))
+        } else if name.starts_with("en-uk-") {
+            Some(("uk", 2))
+        } else {
+            None
+        };
+    }
     match (has(a, US), has(a, UK)) {
-        (true, false) if has(i, US) || !(has(i, UK) || has(i, OTHER)) => Some("us"),
-        (false, true) if has(i, UK) || !(has(i, US) || has(i, OTHER)) => Some("uk"),
+        (true, false) => Some(("us", i64::from(!has(a, &["US", "General-American"])))),
+        (false, true) => Some(("uk", i64::from(!has(a, &["UK", "Received-Pronunciation"])))),
         _ => None,
     }
 }
 
 fn words(db: &Connection, lexicon: &Lexicon) -> Result<HashMap<String, String>> {
     let mut add_word = db.prepare("INSERT INTO words VALUES(?1,?2)")?;
-    let mut add_reading = db.prepare("INSERT INTO readings VALUES(?1,?2,?3,?4,?5,?6)")?;
     let mut ids = HashMap::new();
     for word in lexicon.headwords()? {
         let id = stable_id("global-word", &word);
         add_word.execute(params![id, word])?;
-        let entry = lexicon.lookup(&word)?;
-        for (accent, reading) in [("us", entry.us), ("uk", entry.uk)] {
-            if let Some(r) = reading.or(entry.neutral.clone()) {
-                for (n, ipa) in r.ipa.split('、').enumerate() {
-                    add_reading.execute(params![id, accent, n + 1, ipa, ipa_key(ipa), r.source])?;
-                }
-            }
-        }
         ids.insert(word, id);
     }
     Ok(ids)
@@ -129,13 +117,16 @@ fn recordings(db: &Connection, base: &Path, ids: &HashMap<String, String>) -> Re
         return Err("No recordings".into());
     }
     let mut add_audio =
-        db.prepare("INSERT INTO audio VALUES(?1,?2,?3,0) ON CONFLICT(audio_uuid) DO NOTHING")?;
+        db.prepare("INSERT INTO audio VALUES(?1,?2,?3) ON CONFLICT(audio_uuid) DO NOTHING")?;
     let mut add_file = db.prepare("INSERT INTO files VALUES(?1,?2,?3)")?;
     let mut add_match = db.prepare(
         "INSERT INTO recordings VALUES(?1,?2,?3,?4,?5,?6)
-        ON CONFLICT(word_uuid,accent,ipa_key,audio_uuid) DO NOTHING",
+         ON CONFLICT(word_uuid,accent) DO UPDATE SET
+             audio_uuid=excluded.audio_uuid, path=excluded.path,
+             source_page=excluded.source_page, priority=excluded.priority
+         WHERE (excluded.priority,excluded.path,excluded.source_page)
+             < (recordings.priority,recordings.path,recordings.source_page)",
     )?;
-    let mut labels: HashMap<String, HashSet<(String, Option<&str>)>> = HashMap::new();
     for (path, rows) in files {
         let data = fs::read(base.join(&path))?;
         let hash: String = Sha256::digest(&data)
@@ -145,30 +136,26 @@ fn recordings(db: &Connection, base: &Path, ids: &HashMap<String, String>) -> Re
         let uuid = stable_id("audio-sha256", &hash);
         add_audio.execute(params![uuid, hash, data.len()])?;
         add_file.execute(params![path, uuid, rows[0].audio_url])?;
-        let tags = labels.entry(uuid.clone()).or_default();
         for r in rows {
-            let key = ipa_key(&r.ipa);
-            let a = accent(&r);
-            tags.insert((key.clone(), a));
-            if let (Some(id), Some(dialect)) = (ids.get(&r.word), a) {
-                if !key.is_empty() {
-                    add_match.execute(params![id, dialect, key, uuid, path, r.source_page])?;
+            let Some((dialect, rank)) = accent(&r) else {
+                continue;
+            };
+            let (id, priority) = if let Some(id) = ids.get(&r.word) {
+                (id, rank)
+            } else {
+                // Accept title case such as October -> october, never fold acronyms.
+                let mut chars = r.word.chars();
+                if !chars.next().is_some_and(char::is_uppercase) || chars.any(char::is_uppercase) {
+                    continue;
                 }
-            }
+                let Some(id) = ids.get(&r.word.to_lowercase()) else {
+                    continue;
+                };
+                (id, rank + 3)
+            };
+            add_match.execute(params![id, dialect, uuid, path, r.source_page, priority])?;
         }
     }
-    // Check all labels of identical content, including rows outside our lexicon.
-    let mut mark = db.prepare("UPDATE audio SET ambiguous=1 WHERE audio_uuid=?1")?;
-    for (uuid, labels) in labels {
-        if labels.len() > 1 {
-            mark.execute([uuid])?;
-        }
-    }
-    db.execute(
-        "DELETE FROM recordings WHERE audio_uuid IN
-        (SELECT audio_uuid FROM audio WHERE ambiguous=1)",
-        [],
-    )?;
     Ok(())
 }
 
@@ -178,7 +165,13 @@ fn build(base: &Path, output: &Path) -> Result<()> {
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     if output.exists() {
-        AudioIndex::open(output)?; // Never replace an unrelated database.
+        // Permit regeneration of our v1 asset, but never replace an unrelated database.
+        let old = Connection::open_with_flags(output, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let app: i64 = old.query_row("PRAGMA application_id", [], |r| r.get(0))?;
+        let version: i64 = old.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if app != 0x4c4c4155 || !matches!(version, 1 | 2) {
+            return Err("Not a supported LexLedger audio index".into());
+        }
     }
     let work = tempfile::tempdir_in(parent)?;
     let lexicon = Lexicon::ensure(&work.path().join("lexicon.db"))?;
@@ -195,14 +188,7 @@ fn build(base: &Path, output: &Path) -> Result<()> {
     if check != "ok" || db.prepare("PRAGMA foreign_key_check")?.exists([])? {
         return Err(format!("Index integrity check failed: {check}").into());
     }
-    for table in [
-        "words",
-        "readings",
-        "files",
-        "audio",
-        "recordings",
-        "matches",
-    ] {
+    for table in ["words", "files", "audio", "recordings"] {
         let count: i64 =
             db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))?;
         println!("{table}: {count}");
@@ -232,16 +218,17 @@ mod tests {
 
     #[test]
     #[ignore = "requires the local Wiktionary data and generated index"]
-    fn local_multi_pronunciation() -> Result<()> {
+    fn local_word_and_accent() -> Result<()> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../单词发音");
         let index = AudioIndex::open(&root.join("发音索引.sqlite"))?;
-        let default = index.lookup("bass", "us", None)?.unwrap();
-        let id = stable_id("global-word", "bass");
-        assert_eq!(default, index.by_id(&id, "us", Some("/bæs/"))?.unwrap());
-        let other = index.lookup("bass", "us", Some("[beɪs]"))?.unwrap();
-        assert_ne!(default.audio_uuid, other.audio_uuid);
-        assert!(index.lookup("bass", "us", Some("/bʊk/"))?.is_none());
-        for clip in [default, other] {
+        for (word, accent) in [("bass", "us"), ("free", "us"), ("day", "uk")] {
+            let clip = index.lookup(word, accent)?.unwrap();
+            assert_eq!(
+                clip,
+                index
+                    .by_id(&stable_id("global-word", word), accent)?
+                    .unwrap()
+            );
             let data = fs::read(root.join("wiktionary-ipa-audio-en").join(clip.path))?;
             let hash: String = Sha256::digest(data)
                 .iter()
@@ -254,7 +241,7 @@ mod tests {
     }
 
     #[test]
-    fn identical_files_share_an_id_and_conflicting_labels_are_quarantined() -> Result<()> {
+    fn selects_one_per_accent_ignoring_ipa() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let base = temp.path();
         fs::create_dir_all(base.join("audio/00"))?;
@@ -264,7 +251,7 @@ mod tests {
             (2, "same", "bʊk", "US", "US"),
             (3, "conflict", "bʊk", "US", "US"),
             (3, "conflict", "buːk", "US", "US"),
-            (4, "wrong accent", "bʊk", "UK", "US"),
+            (4, "UK", "bʊk", "UK", "US"),
             (5, "unselected", "bʊk", "Australia", "Australia"),
         ] {
             let id = format!("{n:032x}");
@@ -285,13 +272,20 @@ mod tests {
         db.execute_batch(include_str!("../src/audio.sql"))?;
         db.execute("INSERT INTO words VALUES('id','book')", [])?;
         recordings(&db, base, &HashMap::from([("book".into(), "id".into())]))?;
-        let counts: (i64, i64, i64, i64) = db.query_row(
-            "SELECT (SELECT count(*) FROM files), count(*), sum(ambiguous),
-             (SELECT count(*) FROM recordings) FROM audio",
+        let counts: (i64, i64, i64) = db.query_row(
+            "SELECT (SELECT count(*) FROM files), count(*), (SELECT count(*) FROM recordings) FROM audio",
             [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
-        assert_eq!(counts, (5, 4, 1, 1));
+        assert_eq!(counts, (5, 4, 2));
+        for (accent, number) in [("us", 1), ("uk", 4)] {
+            let path: String = db.query_row(
+                "SELECT path FROM recordings WHERE word_uuid='id' AND accent=?1",
+                [accent],
+                |r| r.get(0),
+            )?;
+            assert_eq!(path, format!("audio/00/{number:032x}.mp3"));
+        }
         Ok(())
     }
 }

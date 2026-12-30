@@ -4,7 +4,7 @@ use super::{
     remote::{Location, Pool, Target},
     *,
 };
-use crate::audio::{indexed_clip, RemoteClip};
+use crate::audio::{indexed_clip, RemoteClip, ORIGINALS, US_B};
 use sha2::{Digest, Sha256};
 use std::{fs, io::Write, path::PathBuf, sync::mpsc, time::Duration};
 
@@ -44,6 +44,18 @@ fn save(path: &Path, clip: &RemoteClip, bytes: &[u8]) -> Option<()> {
     Some(())
 }
 
+// v0.1.5 saved the Wiktionary folder itself. Resolve its sibling without
+// sending ".." to either transport. A custom legacy root can still serve audio/.
+fn library_root(directory: &str) -> (&str, bool) {
+    let path = directory.trim_end_matches('/');
+    let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+    if matches!(name, ORIGINALS | US_B) {
+        (if parent.is_empty() { "/" } else { parent }, false)
+    } else {
+        (directory, true)
+    }
+}
+
 async fn fetch(
     pool: Pool,
     target: Target,
@@ -54,6 +66,7 @@ async fn fetch(
 ) {
     let mut connection = None;
     let mut reply = Some(reply);
+    let (base, custom_root) = library_root(&directory);
     for clip in clips {
         let Some(clip) = clip else {
             if let Some(tx) = reply.take() {
@@ -66,14 +79,17 @@ async fn fetch(
         if !ready {
             let request = async {
                 if connection.is_none() {
-                    let (_, remote) = pool.connect(&target, Location::Browse(&directory)).await?;
+                    let (_, remote) = pool.connect(&target, Location::Browse(base)).await?;
                     connection = Some(remote);
                 }
-                connection
-                    .as_ref()
-                    .unwrap()
-                    .get(&clip.path, clip.size)
-                    .await
+                let remote = connection.as_ref().unwrap();
+                let data = remote.get(&clip.path, clip.size).await?;
+                if custom_root && data.is_none() {
+                    if let Some((ORIGINALS, original)) = clip.path.split_once('/') {
+                        return remote.get(original, clip.size).await;
+                    }
+                }
+                Ok(data)
             };
             match tokio::time::timeout(Duration::from_secs(8), request).await {
                 Ok(Ok(Some(bytes))) => ready = save(&path, &clip, &bytes).is_some(),
@@ -161,6 +177,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn resolves_parent_and_legacy_audio_directories() {
+        for folder in [ORIGINALS, US_B] {
+            let ssh = format!("/root/单词发音/{folder}/");
+            assert_eq!(library_root(&ssh), ("/root/单词发音", false));
+            let dav = format!("单词发音/{folder}");
+            assert_eq!(library_root(&dav), ("单词发音", false));
+            assert_eq!(library_root(folder), ("/", false));
+        }
+        assert_eq!(library_root("/单词发音"), ("/单词发音", true));
+        assert_eq!(library_root("/"), ("/", true));
+    }
+
+    #[test]
     fn rejects_corrupt_downloads_and_cache_entries() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sample.mp3");
@@ -179,7 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn release_index_only_plays_matched_builtin_readings() {
+    fn release_index_uses_word_and_selected_accent_only() {
         let dir = tempfile::tempdir().unwrap();
         let lexicon = Lexicon::ensure(&dir.path().join("lex.db")).unwrap();
         let mut word = Word {
@@ -189,9 +218,30 @@ mod tests {
         let first = indexed_clip(&lexicon, &word, "us").unwrap();
         word.entry.us = Some("/beɪs/".into());
         let second = indexed_clip(&lexicon, &word, "us").unwrap();
-        assert_ne!(first.id, second.id);
+        assert_eq!(first.id, second.id);
         word.entry.us = Some("/bʊk/".into());
-        assert!(indexed_clip(&lexicon, &word, "us").is_none());
+        word.entry.phonetic = Some("ignored".into());
+        assert_eq!(indexed_clip(&lexicon, &word, "us").unwrap().id, first.id);
+        word.key = "free".into();
+        assert!(indexed_clip(&lexicon, &word, "us")
+            .unwrap()
+            .path
+            .starts_with(ORIGINALS));
+        assert!(indexed_clip(&lexicon, &word, "uk").is_none());
+        word.key = "day".into();
+        assert!(indexed_clip(&lexicon, &word, "uk").is_some());
+        let generated = indexed_clip(&lexicon, &word, "us").unwrap();
+        assert!(generated.path.starts_with("us-b-v1/audio/"));
+        assert_ne!(
+            generated.id,
+            indexed_clip(&lexicon, &word, "uk").unwrap().id
+        );
+        word.key = "meet".into();
+        assert_ne!(
+            indexed_clip(&lexicon, &word, "us").unwrap().id,
+            indexed_clip(&lexicon, &word, "uk").unwrap().id
+        );
+        assert!(indexed_clip(&lexicon, &word, "au").is_none());
         word.entry.us = None;
         word.key = "lexledger-unlisted-xyz".into();
         assert!(indexed_clip(&lexicon, &word, "us").is_none());

@@ -4,11 +4,11 @@
 
 **Windows / Android 预览版 · 独立 Rust 核心 · [PolyForm Noncommercial 1.0.0](LICENSE)**
 
-Windows 与 Android 手机、平板共用 [Rust 核心](crates/lexledger-core)。发布版 v0.1.5.1 提供正序背诵、乱序背诵、快速刷词、实时同步和定时备份。浏览器入口只用于界面开发。
+Windows 与 Android 手机、平板共用 [Rust 核心](crates/lexledger-core)。发布版 v0.1.6 提供正序背诵、乱序背诵、快速刷词、实时同步和定时备份。浏览器入口只用于界面开发。
 
 ## 第一次使用
 
-Windows 10/11 x64 用户可从 [GitHub Releases](https://github.com/huabuyu233/LexLedger/releases) 获取 `LexLedger_0.1.5.1_x64-setup.exe` 安装程序；已有便携版时，双击 `单词簿.exe` 并保留同目录的 `portable.flag`。Android 8.0 及以上 64 位 ARM 手机和平板使用同一个 APK：`LexLedger_0.1.5.1_android.apk`（正式发布签名，可直接覆盖升级 v0.1.5），无需单独的平板安装包。从仓库获取源码的用户请先按[构建说明](#从源码构建)生成程序。
+Windows 10/11 x64 用户可从 [GitHub Releases](https://github.com/huabuyu233/LexLedger/releases) 获取 `LexLedger_0.1.6_x64-setup.exe` 安装程序；已有便携版时，双击 `单词簿.exe` 并保留同目录的 `portable.flag`。Android 8.0 及以上 64 位 ARM 手机和平板使用同一个 APK：`LexLedger_0.1.6_android.apk`（正式发布签名，可直接覆盖升级 v0.1.5.1），无需单独的平板安装包。从仓库获取源码的用户请先按[构建说明](#从源码构建)生成程序。
 
 首次打开时书架为空。可以把下面几行粘贴到「粘贴词表」，确认预览后点击「新建词书」。
 
@@ -29,9 +29,11 @@ Windows 的「学习设置」和 Android 的「设置与同步 → 学习偏好�
 
 ### 使用自己的发音库
 
-1. 把 [Wiktionary 英语发音库](https://huggingface.co/datasets/Reza2kn/wiktionary-ipa-audio-en) 放到自己的 WebDAV 或 SFTP 服务器，保留原始文件名及目录结构。安装包只含匹配索引，不含录音。
-2. 在「学习设置」添加文件服务器。在「单词发音」中选择一台已保存的服务器，浏览或粘贴包含 `metadata.jsonl` 和 `audio/` 的根目录并保存。WebDAV 路径相对于服务根地址，SFTP 使用绝对路径。发音、实时同步和定时备份可以分别配置。
-3. 正序背诵、乱序背诵、快速刷词进入下一词时自动播放，点击当前单词可以重播。只有词形、所选口音和内置读音匹配的文件才可用。词书指定音标时只匹配该音标，未指定时取第一读音。没有匹配或无法下载时跳过。
+1. 在自己的 WebDAV 或 SFTP 服务器上创建「单词发音」目录，放入 [Wiktionary 英语发音库](https://huggingface.co/datasets/Reza2kn/wiktionary-ipa-audio-en) 的 `wiktionary-ipa-audio-en/` 文件夹。若有与本版索引配套的 B 版美式女声音频包，将 `us-b-v1/` 放在同一级。两个包各自保留 `audio/` 下的原始文件名和子目录。安装包和 GitHub 发行页只提供匹配索引，不含 MP3。
+2. 在「学习设置」添加文件服务器。在「单词发音」选择已保存的服务器，浏览或粘贴「单词发音」目录并保存。WebDAV 路径相对于服务根地址，SFTP 使用绝对路径。已保存的 `wiktionary-ipa-audio-en` 路径可继续使用，软件会在同级查找补充包。
+3. 正序背诵、乱序背诵、快速刷词进入下一词时自动播放，点击当前单词可以重播。按内置词条和所选口音播放，每个词最多一条美式、一条英式录音。音标只供显示，多音词也固定播放该口音选定的一条。缺少所选口音或无法下载时跳过，不切换口音。
+
+两个包齐备时，美式覆盖 198,853 个内置词条，其中真人录音 13,092 条，Kokoro 合成女声补充 185,761 条。英式保留 9,855 条真人录音。覆盖数按词形统计，合成读音未经逐条人工审听。只有原始库时，仅播放其中已匹配的录音。
 
 优先读取本机已校验的录音。首次访问会从所选服务器读取原始 MP3 并校验 SHA-256，按学习顺序预取后续最多 20 个词。退出学习停止预取，已缓存的录音保留在本机 `pronunciation-cache`，不计入同步和备份。录音请求仅发送文件路径，服务器可从访问记录推断学习内容。建议使用 HTTPS 或 SFTP。更换设备时需重新配置服务器。
 
@@ -147,7 +149,7 @@ pwsh -NoProfile -File ./dev.ps1 installer
 pwsh -NoProfile -File ./dev.ps1 release
 ```
 
-安装包输出为 `release/LexLedger_0.1.5.1_x64-setup.exe`（NSIS）。便携版输出为 `release/单词簿.exe`，保留已有的 `release/data/`。构建便携版前请关闭正在运行的同路径程序。安装程序按当前 Windows 用户安装，支持选择安装目录。
+安装包输出为 `release/LexLedger_0.1.6_x64-setup.exe`（NSIS）。便携版输出为 `release/单词簿.exe`，保留已有的 `release/data/`。构建便携版前请关闭正在运行的同路径程序。安装程序按当前 Windows 用户安装，支持选择安装目录。
 
 Android 客户端在 `android/`，使用 Android Studio 或 Gradle 构建；需要先生成 UniFFI Kotlin 绑定与 `arm64-v8a`、`x86_64` 两个 ABI 的 `liblexledger_bindings.so`，分别放入 `.local/android/generated` 和 `.local/android/jniLibs`。最低 API 26，仅包含 64 位 ABI。发布包需要签名证书；Gradle 从环境变量 `LEXLEDGER_KEYSTORE_PATH`、`LEXLEDGER_KEY_ALIAS`、`LEXLEDGER_KEYSTORE_PASSWORD`、`LEXLEDGER_KEY_PASSWORD` 读取发布签名配置，证书和密码不提交到仓库。未配置发布签名时生成的是调试签名或未签名包，不应作为正式发布包分发。
 

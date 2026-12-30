@@ -576,7 +576,7 @@ fun SettingsDialog(
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             OutlinedTextField(audioPath, { audioPath = it }, Modifier.weight(1f),
                                                 label = { Text("发音资源目录") },
-                                                placeholder = { Text("例如 wiktionary-ipa-audio-en") }, singleLine = true)
+                                                placeholder = { Text("例如 单词发音") }, singleLine = true)
                                             TextButton(onClick = { audioPicker = k }, enabled = !busy) { Text("浏览") }
                                         }
                                     }
@@ -585,7 +585,7 @@ fun SettingsDialog(
                                     if (result != null) audioPath = result
                                     audioPicker = ""
                                 }
-                                Text("请选择 wiktionary-ipa-audio-en 的根目录（其中包含 metadata.jsonl 和 audio 文件夹）。", color = LedgerMuted, style = MaterialTheme.typography.bodySmall)
+                                Text("请选择「单词发音」目录，其中可放置 wiktionary-ipa-audio-en 和 us-b-v1。原有词库路径仍可使用。", color = LedgerMuted, style = MaterialTheme.typography.bodySmall)
                                 Text("可直接粘贴目录路径。", color = LedgerMuted, style = MaterialTheme.typography.bodySmall)
                                 Button(enabled = !busy, onClick = {
                                     operation {
