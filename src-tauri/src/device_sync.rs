@@ -1,4 +1,5 @@
 use super::core_call;
+use lexledger_core::service::{onedrive_auth, ApiError};
 use serde_json::{json, Value};
 use tauri::AppHandle;
 
@@ -75,6 +76,67 @@ pub fn protect_sync_target(target: String) -> Result<Vec<u8>, String> {
     protect(target.into_bytes(), true)
 }
 
+// The browser sees the short user code, but never a device or refresh token.
+async fn login_work(
+    job: impl FnOnce() -> Result<Value, ApiError> + Send + 'static,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(job)
+        .await
+        .map_err(|_| ERROR.to_owned())?
+        .map_err(|e| e.code.to_owned())
+}
+
+#[tauri::command]
+pub async fn onedrive_start() -> Result<Value, String> {
+    let mut response = login_work(onedrive_auth::start).await?;
+    let ticket = json!({"deviceTicket":response["ticket"].take()});
+    response["ticket"] = json!(protect(ticket.to_string().into_bytes(), true)?);
+    Ok(response)
+}
+
+fn unseal(sealed: Vec<u8>) -> Result<Value, String> {
+    let mut bytes = protect(sealed, false)?;
+    let parsed = serde_json::from_slice(&bytes);
+    bytes.fill(0);
+    parsed.map_err(|_| ERROR.to_owned())
+}
+
+fn seal_reply(mut v: Value) -> Result<Value, String> {
+    if let Some(t) = v.as_object_mut().and_then(|r| r.remove("target")) {
+        v["sealed"] = json!(protect(t.to_string().into_bytes(), true)?);
+    }
+    Ok(v)
+}
+
+#[tauri::command]
+pub async fn onedrive_poll(ticket: Vec<u8>) -> Result<Value, String> {
+    let v = unseal(ticket)?;
+    let code = v["deviceTicket"].as_str().ok_or(ERROR)?.to_string();
+    seal_reply(login_work(move || onedrive_auth::poll(code)).await?)
+}
+
+#[tauri::command]
+pub async fn onedrive_refresh(sealed: Vec<u8>) -> Result<Value, String> {
+    let target = unseal(sealed)?;
+    seal_reply(login_work(move || onedrive_auth::refresh(target)).await?)
+}
+
+#[tauri::command]
+pub fn onedrive_browser() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("explorer.exe")
+            .arg("https://microsoft.com/devicelogin")
+            .creation_flags(0x08000000)
+            .spawn()
+            .map_err(|_| "browser")?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    Err("browser".into())
+}
+
 // The webview gets the sync result only, never the unsealed password or key.
 #[tauri::command]
 pub async fn saved_server_call(
@@ -90,10 +152,7 @@ pub async fn saved_server_call(
     {
         return Err(ERROR.into());
     }
-    let mut bytes = protect(sealed, false)?;
-    let parsed = serde_json::from_slice::<Value>(&bytes);
-    bytes.fill(0);
-    let target = parsed.map_err(|_| ERROR.to_owned())?;
+    let target = unseal(sealed)?;
     params["target"] = target;
     let request = json!({"apiVersion":1, "method":method, "params":params});
     core_call(app, request.to_string()).await

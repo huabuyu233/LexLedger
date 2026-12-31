@@ -4,11 +4,11 @@
 
 **Windows / Android 预览版 · 独立 Rust 核心 · [PolyForm Noncommercial 1.0.0](LICENSE)**
 
-Windows 与 Android 手机、平板共用 [Rust 核心](crates/lexledger-core)。发布版 v0.1.6 提供正序背诵、乱序背诵、快速刷词、实时同步和定时备份。浏览器入口只用于界面开发。
+Windows 与 Android 手机、平板共用 [Rust 核心](crates/lexledger-core)。发布版 v0.1.7 提供正序背诵、乱序背诵、快速刷词、实时同步和定时备份。浏览器入口只用于界面开发。
 
 ## 第一次使用
 
-Windows 10/11 x64 用户可从 [GitHub Releases](https://github.com/huabuyu233/LexLedger/releases) 获取 `LexLedger_0.1.6_x64-setup.exe` 安装程序；已有便携版时，双击 `单词簿.exe` 并保留同目录的 `portable.flag`。Android 8.0 及以上 64 位 ARM 手机和平板使用同一个 APK：`LexLedger_0.1.6_android.apk`（正式发布签名，可直接覆盖升级 v0.1.5.1），无需单独的平板安装包。从仓库获取源码的用户请先按[构建说明](#从源码构建)生成程序。
+Windows 10/11 x64 用户可从 [GitHub Releases](https://github.com/huabuyu233/LexLedger/releases) 获取 `LexLedger_0.1.7_x64-setup.exe` 安装程序；已有便携版时，双击 `单词簿.exe` 并保留同目录的 `portable.flag`。Android 8.0 及以上 64 位 ARM 手机和平板使用同一个 APK：`LexLedger_0.1.7_android.apk`（正式发布签名，可直接覆盖升级 v0.1.6），无需单独的平板安装包。从仓库获取源码的用户请先按[构建说明](#从源码构建)生成程序。
 
 首次打开时书架为空。可以把下面几行粘贴到「粘贴词表」，确认预览后点击「新建词书」。
 
@@ -29,8 +29,8 @@ Windows 的「学习设置」和 Android 的「设置与同步 → 学习偏好�
 
 ### 使用自己的发音库
 
-1. 在自己的 WebDAV 或 SFTP 服务器上创建「单词发音」目录，放入 [Wiktionary 英语发音库](https://huggingface.co/datasets/Reza2kn/wiktionary-ipa-audio-en) 的 `wiktionary-ipa-audio-en/` 文件夹。若有与本版索引配套的 B 版美式女声音频包，将 `us-b-v1/` 放在同一级。两个包各自保留 `audio/` 下的原始文件名和子目录。安装包和 GitHub 发行页只提供匹配索引，不含 MP3。
-2. 在「学习设置」添加文件服务器。在「单词发音」选择已保存的服务器，浏览或粘贴「单词发音」目录并保存。WebDAV 路径相对于服务根地址，SFTP 使用绝对路径。已保存的 `wiktionary-ipa-audio-en` 路径可继续使用，软件会在同级查找补充包。
+1. 在自己的坚果云、OneDrive 应用文件夹、WebDAV 或 SFTP 服务器上创建「单词发音」目录，放入 [Wiktionary 英语发音库](https://huggingface.co/datasets/Reza2kn/wiktionary-ipa-audio-en) 的 `wiktionary-ipa-audio-en/` 文件夹。若有与本版索引配套的 B 版美式女声音频包，将 `us-b-v1/` 放在同一级。两个包各自保留 `audio/` 下的原始文件名和子目录。安装包和 GitHub 发行页只提供匹配索引，不含 MP3。
+2. 在「学习设置」添加文件服务器。在「单词发音」选择已保存的服务器，浏览或粘贴「单词发音」目录并保存。坚果云、OneDrive 和 WebDAV 使用相对路径，SFTP 使用绝对路径。已保存的 `wiktionary-ipa-audio-en` 路径可继续使用，软件会在同级查找补充包。
 3. 正序背诵、乱序背诵、快速刷词进入下一词时自动播放，点击当前单词可以重播。按内置词条和所选口音播放，每个词最多一条美式、一条英式录音。音标只供显示，多音词也固定播放该口音选定的一条。缺少所选口音或无法下载时跳过，不切换口音。
 
 两个包齐备时，美式覆盖 198,853 个内置词条，其中真人录音 13,092 条，Kokoro 合成女声补充 185,761 条。英式保留 9,855 条真人录音。覆盖数按词形统计，合成读音未经逐条人工审听。只有原始库时，仅播放其中已匹配的录音。
@@ -115,7 +115,14 @@ Windows 最近六次作答可以点击结果改判；Android 手机可向左滑�
 
 请尽量一次只在一台设备上学习，换设备前先同步。先在设置中添加并命名文件服务器，再选择用途。添加连接不会自动开启同步。
 
-- WebDAV 填服务根地址和相对目录。SFTP 使用绝对路径，Windows 也可选择本机 SSH 配置。目录可浏览、新建或粘贴。留空默认在 WebDAV 服务根目录或 SFTP 登录主目录下使用 `单词簿/同步` 和 `单词簿/备份`。
+**v0.1.7 新增坚果云和 OneDrive 个人版**。在 Windows 或 Android 打开「设置 → 文件服务器 → 添加文件服务器」。保存后，分别到「实时同步」「定时备份」「单词发音」选择已保存的服务器和目录。添加网盘不会替换已有选择，也不会自动上传本地文件。
+
+- **坚果云**。填写服务器名称、注册邮箱和应用密码。登录坚果云网页版，进入「账户信息 → 安全选项 → 第三方应用管理」，为单词簿生成专用密码。服务地址已预填，无需填写网页登录密码。[坚果云第三方应用说明](https://help.jianguoyun.com/?p=2064)
+- **OneDrive 个人版**。填写名称，点击「登录 Microsoft 账号」，在微软页面输入本次显示的登录码，授权后返回保存。只访问[单词簿的应用文件夹](https://learn.microsoft.com/zh-cn/graph/onedrive-sharepoint-appfolder)，已有发音库需先放入该文件夹下。Windows 和 Android 共用单词簿的应用注册，普通用户只需登录自己的账号。请勿将登录码发给他人。
+
+**目录与同步规则**
+
+- WebDAV 填服务根地址和相对目录。SFTP 使用绝对路径，Windows 也可选择本机 SSH 配置。目录可浏览、新建或粘贴。同步和备份的目录留空时，首次使用会自动创建 `单词簿/同步` 和 `单词簿/备份`。坚果云从网盘根目录开始，OneDrive 从单词簿的应用文件夹开始，WebDAV 从服务根目录开始，SFTP 从登录主目录开始。单词发音需另选已有音频库的目录。
 - 实时同步只选一台服务器，所有词书共用。启动后立即在后台静默检查，之后约每 30 秒检查一次。已确认的目录自动同步无冲突改动。首次上传若仍待确认，请在设置中点「立即检查」。背诵时推迟接收，遇到冲突时可以选择保留本地、云端或暂不同步。
 - 定时备份可选多个服务器。各自保存完整的 SQLite 压缩副本（.db.gz），仅清理本机登记的过期备份。可解压为数据库后离线核验。应用下次运行时补做已到期的备份。
 - Windows 使用 DPAPI，Android 使用 Android Keystore 加密保存连接。服务端可读取同步内容。应用退出或被系统挂起时不会定时同步。详见[同步协议及限制](crates/lexledger-core/README.md#增量同步)。
@@ -137,6 +144,8 @@ Windows 最近六次作答可以点击结果改判；Android 手机可向左滑�
 
 Windows 环境使用 PowerShell 7、Node.js 22.23（含 npm）、Rust MSVC 工具链、Visual Studio C++ 构建工具和 Windows SDK。桌面运行需 WebView2，界面自动化测试需 Edge。首次安装依赖和编译时需要联网。
 
+源码默认使用单词簿的公开 OneDrive 客户端 ID。独立发行的分支可在 Microsoft Entra 目录中[注册自己的应用](https://learn.microsoft.com/zh-cn/entra/identity-platform/quickstart-register-app)，选择「仅个人 Microsoft 帐户」，在「身份验证」启用「允许公共客户端流」。使用设备代码登录，无需重定向 URI 或客户端密钥。配置 Microsoft Graph 委托权限 `Files.ReadWrite.AppFolder` 与 `offline_access`。如需覆盖默认值，在编译 Windows 程序和 Android 两个 ABI 的 Rust 库前设置同一个公开 ID，例如 `$env:LEXLEDGER_ONEDRIVE_CLIENT_ID = '<客户端 ID>'`。变更后须重新编译原生库，仅重打包前端或重跑 Gradle 不会更新该值。不同应用注册对应不同的 OneDrive 应用文件夹。
+
 在仓库根目录执行以下命令生成便携版。
 
 ```powershell
@@ -149,7 +158,7 @@ pwsh -NoProfile -File ./dev.ps1 installer
 pwsh -NoProfile -File ./dev.ps1 release
 ```
 
-安装包输出为 `release/LexLedger_0.1.6_x64-setup.exe`（NSIS）。便携版输出为 `release/单词簿.exe`，保留已有的 `release/data/`。构建便携版前请关闭正在运行的同路径程序。安装程序按当前 Windows 用户安装，支持选择安装目录。
+安装包输出为 `release/LexLedger_0.1.7_x64-setup.exe`（NSIS）。便携版输出为 `release/单词簿.exe`，保留已有的 `release/data/`。构建便携版前请关闭正在运行的同路径程序。安装程序按当前 Windows 用户安装，支持选择安装目录。
 
 Android 客户端在 `android/`，使用 Android Studio 或 Gradle 构建；需要先生成 UniFFI Kotlin 绑定与 `arm64-v8a`、`x86_64` 两个 ABI 的 `liblexledger_bindings.so`，分别放入 `.local/android/generated` 和 `.local/android/jniLibs`。最低 API 26，仅包含 64 位 ABI。发布包需要签名证书；Gradle 从环境变量 `LEXLEDGER_KEYSTORE_PATH`、`LEXLEDGER_KEY_ALIAS`、`LEXLEDGER_KEYSTORE_PASSWORD`、`LEXLEDGER_KEY_PASSWORD` 读取发布签名配置，证书和密码不提交到仓库。未配置发布签名时生成的是调试签名或未签名包，不应作为正式发布包分发。
 

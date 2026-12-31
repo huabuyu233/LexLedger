@@ -35,7 +35,8 @@ internal fun rememberPronunciation(
             connection,
             audioId,
             audioDirectory,
-            bookId
+            bookId,
+            vm::call
         ) { args ->
             vm.call("pronunciation", args)
         }
@@ -74,6 +75,7 @@ private class PronunciationController(
     private val audioId: String,
     private val audioDirectory: String,
     private val bookId: String,
+    private val request: suspend (String,JSONObject) -> JSONObject,
     private val call: suspend (JSONObject) -> JSONObject
 ) {
     private var player: MediaPlayer? = null
@@ -97,13 +99,13 @@ private class PronunciationController(
         val token = generation
         pending = scope.launch {
             val credentials = try {
-                withContext(Dispatchers.IO) {
-                    connection.read(audioId)
-                }
+                connection.credentials(audioId,request)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                return@launch
+                // Local verified audio still works when offline.
+                withContext(Dispatchers.IO) { runCatching { connection.read(audioId) }.getOrNull() }
+                    ?: return@launch
             }
             if (token != generation) return@launch
             val result = try {

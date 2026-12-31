@@ -90,6 +90,10 @@ pub(super) fn backup(
     let key = stable_id(
         "backup",
         &match &target {
+            Target::Onedrive { root_id, .. } => json!(["onedrive", root_id, path]),
+            Target::Jianguoyun { username, .. } => {
+                json!(["dav", "https://dav.jianguoyun.com/dav", username, path])
+            }
             Target::Webdav { url, username, .. } => {
                 json!(["dav", url.trim_end_matches('/'), username, path])
             }

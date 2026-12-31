@@ -3,12 +3,19 @@ import { ArrowLeftRight, CloudUpload, Users } from 'lucide-react'
 import { desktopCall } from './apiClient'
 import './profile-sync.css'
 import { AudioChoice, CloudChoices } from './CloudChoices'
-import { saveServer, storeDirectories, deviceDirectories, type SyncRequest } from './DeviceSync'
+import {
+  saveServer,
+  saveSealedServer,
+  storeDirectories,
+  deviceDirectories,
+  type SyncRequest,
+} from './DeviceSync'
+import { OneDriveLogin } from './OneDriveLogin'
 
 type Profile = { id: string; name: string }
 type ProfileList = { active: string; profiles: Profile[] }
 type Connection = {
-  type: 'webdav' | 'sftp'
+  type: 'webdav' | 'sftp' | 'jianguoyun' | 'onedrive'
   davUrl: string
   davUser: string
   host: string
@@ -138,6 +145,7 @@ export function ProfileSyncSettings({
   const [auth, setAuth] = useState<'password' | 'key'>('password')
   const [keySource, setKeySource] = useState<'text' | 'file'>('text')
   const [password, setPassword] = useState('')
+  const [drive, setDrive] = useState<number[] | null>(null)
   const [privateKey, setPrivateKey] = useState('')
   const [keyName, setKeyName] = useState('')
   const [passphrase, setPassphrase] = useState('')
@@ -179,6 +187,7 @@ export function ProfileSyncSettings({
   )
 
   const clearSecrets = useCallback(() => {
+    setDrive(null)
     setPassword('')
     setPrivateKey('')
     setKeyName('')
@@ -258,7 +267,14 @@ export function ProfileSyncSettings({
     await run(async () => {
       let target: object
       const c = connection
-      if (c.type === 'webdav') {
+      if (c.type === 'onedrive') {
+        if (!drive) throw new InputError('请先登录 Microsoft 账号。')
+        target = drive
+      } else if (c.type === 'jianguoyun') {
+        if (!c.davUser.trim() || c.davUser.includes(':') || !password.trim())
+          throw new InputError('请填写坚果云账号和应用密码。')
+        target = { type: 'jianguoyun', username: c.davUser.trim(), password: password.trim() }
+      } else if (c.type === 'webdav') {
         const url = davAddress(c.davUrl)
         if (url.protocol === 'http:' && !allowHttp)
           throw new InputError('HTTP 会明文传输账号和数据，请先明确勾选确认。')
@@ -309,17 +325,19 @@ export function ProfileSyncSettings({
       )
         throw new InputError('请填写不重复的服务器名称。')
       setDirectories(
-        await saveServer(
-          label,
-          target,
-          c.type === 'webdav' ? 'WebDAV' : 'SFTP',
-          editing || undefined,
-        ),
+        c.type === 'onedrive' && drive
+          ? saveSealedServer(label, drive, 'OneDrive', editing || undefined)
+          : await saveServer(
+              label,
+              target,
+              c.type === 'webdav' ? 'WebDAV' : c.type === 'jianguoyun' ? '坚果云' : 'SFTP',
+              editing || undefined,
+            ),
       )
       clearSecrets()
       setEditing(null)
       setSyncName('')
-      setNotice('已保存服务器。请在实时同步或定时备份中选择。')
+      setNotice('已保存服务器。请在实时同步、定时备份或单词发音中分别选择。')
     })
   }
 
@@ -461,7 +479,13 @@ export function ProfileSyncSettings({
                     setSyncName(e.label.split(' · ').slice(1).join(' · '))
                     setConnection({
                       ...emptyConnection,
-                      type: e.label.startsWith('SFTP') ? 'sftp' : 'webdav',
+                      type: e.label.startsWith('SFTP')
+                        ? 'sftp'
+                        : e.label.startsWith('坚果云')
+                          ? 'jianguoyun'
+                          : e.label.startsWith('OneDrive')
+                            ? 'onedrive'
+                            : 'webdav',
                     })
                     setSshAlias('')
                   }}
@@ -521,15 +545,37 @@ export function ProfileSyncSettings({
                   value={connection.type}
                   onChange={(e) => {
                     update('type', e.target.value as Connection['type'])
+                    update('davUser', '')
                     clearSecrets()
                     setAllowHttp(false)
                   }}
                 >
+                  <option value="jianguoyun">坚果云</option>
+                  <option value="onedrive">OneDrive（个人）</option>
                   <option value="webdav">WebDAV</option>
                   <option value="sftp">SFTP</option>
                 </select>
               </label>
-              {connection.type === 'webdav' ? (
+              {connection.type === 'onedrive' ? (
+                <OneDriveLogin onReady={setDrive} />
+              ) : connection.type === 'jianguoyun' ? (
+                <>
+                  <label className="profile-sync-field">
+                    坚果云账号
+                    <input
+                      value={connection.davUser}
+                      onChange={(e) => update('davUser', e.target.value)}
+                      placeholder="注册邮箱"
+                      autoComplete="off"
+                      required
+                    />
+                  </label>
+                  <small>
+                    登录坚果云官网，在「账户信息 → 安全选项 →
+                    第三方应用管理」为单词簿生成应用密码。请勿填写登录密码。
+                  </small>
+                </>
+              ) : connection.type === 'webdav' ? (
                 <>
                   <label className="profile-sync-field">
                     WebDAV 服务根地址
@@ -657,9 +703,10 @@ export function ProfileSyncSettings({
                   )}
                 </>
               )}
-              {useSshConfig ? null : connection.type === 'webdav' || auth === 'password' ? (
+              {useSshConfig || connection.type === 'onedrive' ? null : connection.type !== 'sftp' ||
+                auth === 'password' ? (
                 <label className="profile-sync-field">
-                  密码或应用密码
+                  {connection.type === 'jianguoyun' ? '坚果云应用密码' : '密码或应用密码'}
                   <input
                     type="password"
                     value={password}
@@ -731,7 +778,11 @@ export function ProfileSyncSettings({
                 >
                   取消
                 </button>
-                <button className="primary" type="submit">
+                <button
+                  className="primary"
+                  type="submit"
+                  disabled={connection.type === 'onedrive' && !drive}
+                >
                   保存服务器
                 </button>
               </div>

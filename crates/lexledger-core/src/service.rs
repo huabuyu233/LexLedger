@@ -18,6 +18,8 @@ use std::{
 use uuid::Uuid;
 #[path = "cloud.rs"]
 mod cloud;
+#[path = "onedrive_auth.rs"]
+pub mod onedrive_auth;
 #[cfg(windows)]
 #[path = "openssh.rs"]
 mod openssh;
@@ -137,6 +139,16 @@ pub enum Request {
     SyncNow {
         target: remote::Target,
         profile_id: Uuid,
+    },
+    #[cfg(target_os = "android")]
+    OnedriveStart {},
+    #[cfg(target_os = "android")]
+    OnedrivePoll {
+        ticket: String,
+    },
+    #[cfg(target_os = "android")]
+    OnedriveRefresh {
+        target: Value,
     },
     RemoteDirectory {
         target: remote::Target,
@@ -429,6 +441,12 @@ impl Core {
     }
     fn dispatch(db: &mut impl Access, request: Request) -> Result<Value> {
         match request {
+            #[cfg(target_os = "android")]
+            Request::OnedriveStart {} => onedrive_auth::start(),
+            #[cfg(target_os = "android")]
+            Request::OnedrivePoll { ticket } => onedrive_auth::poll(ticket),
+            #[cfg(target_os = "android")]
+            Request::OnedriveRefresh { target } => onedrive_auth::refresh(target),
             Request::SyncNow { target, profile_id } => sync::run(
                 db,
                 target,
@@ -552,6 +570,10 @@ impl Core {
             Request::ListSshHosts {} => Ok(json!({"hosts": openssh::hosts()})),
             Request::CreateProfile { name, profile_id } => self.create_profile(name, profile_id),
             Request::SelectProfile { profile_id } => self.select_profile(profile_id),
+            #[cfg(target_os = "android")]
+            Request::OnedriveStart {}
+            | Request::OnedrivePoll { .. }
+            | Request::OnedriveRefresh { .. } => unreachable!("dispatched separately"),
             Request::SyncNow { .. }
             | Request::SyncCheck { .. }
             | Request::RemoteDirectory { .. }

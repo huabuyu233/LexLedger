@@ -10,6 +10,8 @@ use std::{sync::Arc, time::Duration};
 use tokio::io::AsyncReadExt;
 #[path = "directories.rs"]
 mod directories;
+#[path = "onedrive.rs"]
+mod onedrive;
 pub(crate) use directories::Location;
 
 pub(super) const MAX_PACK: usize = 16 * 1024 * 1024;
@@ -21,8 +23,22 @@ pub(super) const MAX_PACK: usize = 16 * 1024 * 1024;
     deny_unknown_fields
 )]
 pub enum Target {
+    Jianguoyun {
+        username: String,
+        password: String,
+    },
+    Onedrive {
+        root_id: String,
+        access_token: String,
+        refresh_token: String,
+        client_id: String,
+        expires_at: i64,
+    },
     #[cfg(windows)]
-    OpenSsh { alias: String, directory: String },
+    OpenSsh {
+        alias: String,
+        directory: String,
+    },
     Webdav {
         url: String,
         username: String,
@@ -114,6 +130,7 @@ pub(super) enum SshConnection {
 
 #[derive(Clone)]
 pub(super) enum Remote {
+    Drive(onedrive::Drive),
     Dav {
         client: Client,
         root: Url,
@@ -134,8 +151,12 @@ impl Target {
 
     async fn folder(&self, mut remote: Remote, location: Location<'_>) -> Result<(String, Remote)> {
         let id = match (self, &mut remote) {
+            (Self::Onedrive { root_id, .. }, Remote::Drive(d)) => {
+                let path = d.folder(location).await?;
+                stable_id("onedrive", &json!([root_id, path]).to_string())
+            }
             (
-                Self::Webdav { .. },
+                Self::Webdav { .. } | Self::Jianguoyun { .. },
                 Remote::Dav {
                     client,
                     root,
@@ -172,7 +193,22 @@ impl Target {
     }
 
     async fn open(&self) -> Result<Remote> {
-        match self.clone() {
+        let target = match self.clone() {
+            Target::Jianguoyun { username, password } => Target::Webdav {
+                url: "https://dav.jianguoyun.com/dav/".into(),
+                username,
+                password,
+                allow_http: false,
+            },
+            t => t,
+        };
+        match target {
+            Target::Jianguoyun { .. } => unreachable!(),
+            Target::Onedrive {
+                root_id,
+                access_token,
+                ..
+            } => Ok(Remote::Drive(onedrive::Drive::new(&root_id, access_token)?)),
             #[cfg(windows)]
             Target::OpenSsh { alias, directory } => {
                 if directory.is_empty() || directory.contains('\0') {
@@ -341,6 +377,7 @@ impl Remote {
     // Best effort: older DAV services do not always implement HEAD.
     pub(super) async fn modified_ms(&self, name: &str) -> Option<i64> {
         match self {
+            Self::Drive(d) => d.modified_ms(name).await,
             Self::Dav {
                 client,
                 root,
@@ -401,6 +438,7 @@ impl Remote {
     pub(super) async fn get(&self, name: &str, limit: usize) -> Result<Option<Vec<u8>>> {
         let mut data = Vec::new();
         match self {
+            Self::Drive(d) => return d.get(name, limit).await,
             Self::Dav {
                 client,
                 root,
@@ -452,6 +490,7 @@ impl Remote {
     pub(super) async fn publish(&self, name: &str, data: Vec<u8>) -> Result<()> {
         let tmp = format!("lexledger-{}.part", Uuid::new_v4());
         match self {
+            Self::Drive(d) => return d.publish(name, data).await,
             Self::Dav {
                 client,
                 root,
@@ -505,6 +544,37 @@ impl Remote {
         }
         Ok(())
     }
+}
+
+#[test]
+fn nutstore_uses_fixed_https_endpoint_and_webdav_identity() {
+    let server: Target = serde_json::from_value(json!({
+        "type":"jianguoyun","username":"demo","password":"fixture"
+    }))
+    .unwrap();
+    assert!(serde_json::from_value::<Target>(json!({
+        "type":"jianguoyun","username":"demo","password":"fixture","url":"https://example.org/"
+    }))
+    .is_err());
+    cloud::run(5, async {
+        let (id, remote) = server.connect(Location::Browse("单词")).await?;
+        let Remote::Dav { root, .. } = remote else {
+            panic!("not DAV")
+        };
+        assert_eq!(
+            root.as_str(),
+            "https://dav.jianguoyun.com/dav/%E5%8D%95%E8%AF%8D/"
+        );
+        let manual = Target::Webdav {
+            url: "https://dav.jianguoyun.com/dav/".into(),
+            username: "demo".into(),
+            password: "other".into(),
+            allow_http: false,
+        };
+        assert_eq!(manual.connect(Location::Browse("单词")).await?.0, id);
+        Ok(json!({}))
+    })
+    .unwrap();
 }
 
 #[test]

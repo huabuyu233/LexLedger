@@ -23,7 +23,7 @@ fn name_ok(s: &str) -> bool {
         && !s.contains(['/', '\\'])
         && !s.chars().any(char::is_control)
 }
-fn segments(input: &str) -> Result<Vec<&str>> {
+pub(super) fn segments(input: &str) -> Result<Vec<&str>> {
     let v: Vec<_> = input.split('/').filter(|s| !s.is_empty()).collect();
     if input.contains("://") || input.len() > 4096 || v.len() > 128 || !v.iter().all(|s| name_ok(s))
     {
@@ -43,12 +43,12 @@ fn child(root: &Url, item: &str) -> Result<Url> {
         .push("");
     Ok(url)
 }
-fn duplicate() -> ApiError {
+pub(super) fn duplicate() -> ApiError {
     error("folder_exists", "该目录下已有同名文件或文件夹")
 }
 
 impl Location<'_> {
-    fn spec(&self) -> (&str, bool) {
+    pub(super) fn spec(&self) -> (&str, bool) {
         match self {
             Self::Legacy => ("", false),
             Self::Browse(s) => (s, false),
@@ -251,6 +251,14 @@ impl Remote {
         }
         let mut names = Vec::new();
         let current = match self {
+            Self::Drive(d) => {
+                if let Some(n) = new {
+                    d.mkdir(n, false).await?
+                } else {
+                    names = d.list().await?
+                }
+                format!("/{}", segments(path)?.join("/"))
+            }
             Self::Dav {
                 client,
                 root,
@@ -307,6 +315,7 @@ impl Remote {
     }
     pub(crate) async fn remove_backup(&self, name: &str) -> Result<()> {
         match self {
+            Self::Drive(d) => d.remove(name).await?,
             Self::Dav {
                 client,
                 root,

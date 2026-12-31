@@ -202,9 +202,10 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         if (!background) _state.update { it.copy(sync = SyncDialogState(busy = true), syncNeedsApproval = false) }
         viewModelScope.launch {
             try {
-                val credentials = target ?: withContext(Dispatchers.IO) { connection.read() }
-                val params = JSONObject().put("target", credentials).put("decision", decision)
                 val serverId=connection.active
+                val credentials = target ?: connection.credentials(serverId,repository::call)
+                if (serverId != connection.active) return@launch
+                val params = JSONObject().put("target", credentials).put("decision", decision)
                 params.put("directory",connection.path(serverId,false))
                 params.put("deferIncoming", _state.value.study!=null || _state.value.quick!=null)
                 val result = repository.call("sync_check", params.put("background", background))

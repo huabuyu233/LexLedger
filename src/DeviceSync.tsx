@@ -65,15 +65,33 @@ export function hasDeviceConnection() {
   return entries.some((entry) => entry.id === active)
 }
 
-export function storeDirectories(data: Directories) {
+export function storeDirectories(data: Directories, replaceId?: string) {
+  // A settings form can outlive a background token rotation.
+  const latest = deviceDirectories()
+  data.entries = data.entries.map((e) => {
+    const saved = latest.entries.find((s) => s.id === e.id)
+    return saved && e.id !== replaceId && e.label.startsWith('OneDrive · ')
+      ? { ...e, sealed: saved.sealed }
+      : e
+  })
   if (data.entries.length) localStorage.setItem(key, JSON.stringify(data))
   else localStorage.removeItem(key)
   return data
 }
 
 export async function saveServer(name: string, target: object, protocol: string, id?: string) {
-  const data = deviceDirectories()
   const sealed = await invoke<number[]>('protect_sync_target', { target: JSON.stringify(target) })
+  return saveSealedServer(name, sealed, protocol, id)
+}
+export function saveSealedServer(name: string, sealed: number[], protocol: string, id?: string) {
+  const data = deviceDirectories()
+  if (
+    id &&
+    (id === data.active ||
+      id === data.audio?.id ||
+      data.entries.find((e) => e.id === id)?.backupPath !== undefined)
+  )
+    throw Error('服务器使用中')
   const saved: Saved = {
     id: id || crypto.randomUUID(),
     label: protocol + ' · ' + name.trim(),
@@ -81,18 +99,45 @@ export async function saveServer(name: string, target: object, protocol: string,
     syncPath: '',
   }
   data.entries = id ? data.entries.map((e) => (e.id === id ? saved : e)) : [...data.entries, saved]
-  return storeDirectories(data)
+  return storeDirectories(data, id)
+}
+const refreshing = new Map<string, Promise<number[]>>()
+export async function serverCredentials(entry: Saved) {
+  if (!entry.label.startsWith('OneDrive · ')) return entry.sealed
+  const running = refreshing.get(entry.id)
+  if (running) return running
+  const task = (async () => {
+    const current = deviceDirectories().entries.find((e) => e.id === entry.id)
+    if (!current) throw Error('服务器已移除')
+    const { sealed } = await invoke<{ sealed?: number[] }>('onedrive_refresh', {
+      sealed: current.sealed,
+    })
+    if (!sealed) return current.sealed
+    const data = deviceDirectories()
+    const saved = data.entries.find((e) => e.id === entry.id)
+    if (!saved || JSON.stringify(saved.sealed) !== JSON.stringify(current.sealed))
+      throw Error('服务器已更改')
+    saved.sealed = sealed
+    storeDirectories(data, saved.id)
+    return sealed
+  })()
+  refreshing.set(entry.id, task)
+  try {
+    return await task
+  } finally {
+    refreshing.delete(entry.id)
+  }
 }
 export async function serverCall<T>(entry: Saved, method: string, params: object) {
   return readReply<T>(
-    await invoke<string>('saved_server_call', { sealed: entry.sealed, method, params }),
+    await invoke<string>('saved_server_call', {
+      sealed: await serverCredentials(entry),
+      method,
+      params,
+    }),
   )
 }
-async function check(
-  decision?: Decision,
-  background = false,
-  deferIncoming = false,
-) {
+async function check(decision?: Decision, background = false, deferIncoming = false) {
   const { entries, active } = deviceDirectories()
   const entry = entries.find((e) => e.id === active)
   if (!entry) throw Error('无法读取或保存本机同步凭据')

@@ -4,6 +4,10 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -23,6 +27,10 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** All books share the one active directory. Credentials never enter the book DB. */
 class DeviceConnection(context: Context) {
+    private companion object {
+        val renewal = Mutex()
+        val writeLock = Any()
+    }
     private val prefs = context.getSharedPreferences("device_sync", Context.MODE_PRIVATE)
     private val alias = "lexledger.sync.v1"
     val entries: Map<String, String> get() = buildMap {
@@ -67,7 +75,7 @@ class DeviceConnection(context: Context) {
             for(id in backups){
                 val path=path(id,true) ?: continue
                 val result=try {
-                    val target=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){read(id)}
+                    val target=credentials(id,call)
                     val reply=call("cloud_backup",JSONObject().put("target",target).put("directory",path)
                         .put("intervalHours",hours).put("keep",keep).put("force",force))
                     "上次备份 "+DateFormat.getDateTimeInstance().format(Date(reply.getLong("lastMs"))) +
@@ -81,7 +89,7 @@ class DeviceConnection(context: Context) {
 
     private fun keys() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
-    fun save(target: JSONObject, name: String, replace:String?=null) {
+    private fun encrypt(target:JSONObject,id:String,update:android.content.SharedPreferences.Editor) {
         val key = keys().getKey(alias, null) as? SecretKey ?: KeyGenerator
             .getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
                 init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -93,15 +101,46 @@ class DeviceConnection(context: Context) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)
         val encrypted = cipher.doFinal(target.toString().toByteArray())
+        update.putString(field("iv", id), Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+            .putString(field("target", id), Base64.encodeToString(encrypted, Base64.NO_WRAP))
+    }
+
+    fun save(target: JSONObject, name: String, replace:String?=null) = synchronized(writeLock) {
         val id = replace ?: java.util.UUID.randomUUID().toString()
         require(replace == null || (replace != active && replace !in backups && replace != audioId))
-        val protocol = if (target.getString("type") == "webdav") "WebDAV" else "SFTP"
+        val protocol = when(target.getString("type")){
+            "webdav" -> "WebDAV"
+            "jianguoyun" -> "坚果云"
+            "onedrive" -> "OneDrive"
+            "sftp" -> "SFTP"
+            else -> error("Unsupported server")
+        }
         val label = "$protocol · " + name.trim().ifEmpty { id.take(6) }
-        check(prefs.edit().putString("sync.$id","").putString("label.$id", label)
-            .putString(field("iv", id), Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-            .putString(field("target", id), Base64.encodeToString(encrypted, Base64.NO_WRAP))
-            .commit())
+        val update=prefs.edit().putString("sync.$id","").putString("label.$id", label)
+        encrypt(target,id,update)
+        check(update.commit())
     }
+
+    // Keep automatic token rotation separate from replacing or selecting a server.
+    suspend fun credentials(id:String, call:suspend (String,JSONObject)->JSONObject): JSONObject =
+        withContext(Dispatchers.IO) {
+            val current = read(id)
+            if (current.optString("type") != "onedrive" ||
+                current.optLong("expiresAt") > System.currentTimeMillis() + 120_000) return@withContext current
+            renewal.withLock {
+                val before = synchronized(writeLock) { read(id) }
+                check(before.optString("rootId") == current.getString("rootId"))
+                val result = call("onedrive_refresh", JSONObject().put("target",before))
+                val next = result.optJSONObject("target") ?: return@withLock before
+                synchronized(writeLock) {
+                    check(read(id).getString("refreshToken") == before.getString("refreshToken"))
+                    val update = prefs.edit()
+                    encrypt(next,id,update)
+                    check(update.commit())
+                }
+                next
+            }
+        }
 
     fun read(id:String=active): JSONObject {
         check(id.isNotEmpty())
@@ -113,7 +152,7 @@ class DeviceConnection(context: Context) {
         return JSONObject(String(cipher.doFinal(encrypted), Charsets.UTF_8))
     }
 
-    fun remove(id:String) {
+    fun remove(id:String) = synchronized(writeLock) {
         require(active!=id && id !in backups && audioId!=id)
         check(prefs.edit().remove(field("target", id)).remove(field("iv", id))
             .remove("label.$id").remove("sync.$id").remove("status.$id").commit())

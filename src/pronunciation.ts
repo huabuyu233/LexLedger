@@ -1,7 +1,7 @@
 import { useCallback, useEffect } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { desktopCall } from './apiClient'
-import { deviceDirectories } from './DeviceSync'
+import { deviceDirectories, serverCredentials } from './DeviceSync'
 
 export type PronunciationTarget = { bookId: string; wordId: string }
 
@@ -49,10 +49,13 @@ export async function playPronunciation(bookId: string, wordId: string) {
   lastOwner = owner
   let clip: ArrayBuffer
   try {
+    // A failed refresh must not prevent offline reads of verified cache entries.
+    const sealed = await serverCredentials(entry).catch(() => entry.sealed)
+    if (mine !== generation) return
     clip = await invoke<ArrayBuffer>('pronunciation_clip', {
       bookId,
       wordId,
-      sealed: entry.sealed,
+      sealed,
       directory,
       owner,
     })

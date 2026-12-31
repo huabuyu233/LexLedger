@@ -208,7 +208,8 @@ fun SettingsDialog(
     var syncName by remember { mutableStateOf("") }
     var profileName by remember { mutableStateOf("") }
     var pairId by remember { mutableStateOf("") }
-    var useSftp by remember { mutableStateOf(false) }
+    var provider by remember { mutableStateOf("WebDAV") }
+    var driveTarget by remember { mutableStateOf<JSONObject?>(null) }
     var useKey by remember { mutableStateOf(false) }
     var davUrl by remember { mutableStateOf("") }
     var davUser by remember { mutableStateOf("") }
@@ -222,6 +223,7 @@ fun SettingsDialog(
     var passphrase by remember { mutableStateOf("") }
 
     fun clearSecrets() {
+        driveTarget = null
         password = ""
         privateKey = ""
         passphrase = ""
@@ -324,8 +326,16 @@ fun SettingsDialog(
     }
 
     fun sync() {
-        val target = JSONObject()
-        if (!useSftp) {
+        var target = JSONObject()
+        if (provider == "OneDrive") {
+            target = driveTarget ?: return
+        } else if (provider == "坚果云") {
+            if (davUser.isBlank() || davUser.contains(':') || password.isBlank()) {
+                error = "请填写坚果云账号和应用密码。"
+                return
+            }
+            target.put("type","jianguoyun").put("username",davUser.trim()).put("password",password.trim())
+        } else if (provider == "WebDAV") {
             val uri = settingsDavUri(davUrl)
             if (uri == null) {
                 error = "请输入有效的 HTTPS 或 HTTP 目录地址，地址中不能包含账号、密码、查询或片段。"
@@ -370,7 +380,7 @@ fun SettingsDialog(
         operation{
             withContext(Dispatchers.IO){connection.save(target,syncName,editing?.takeIf{it.isNotBlank()})}
             clearSecrets();editing=null;directories=connection.entries;panel=""
-            notice="已保存服务器。请在实时同步或定时备份中选择。"
+            notice="已保存服务器。请在实时同步、定时备份或单词发音中分别选择。"
         }
     }
 
@@ -484,22 +494,41 @@ fun SettingsDialog(
                                         if(used) Text("使用中，取消同步、备份或发音后可修改",color=LedgerMuted)
                                         else Row{
                                             TextButton(enabled=!busy,onClick={
-                                                editing=id;syncName=label.substringAfter(" · ");useSftp=label.startsWith("SFTP")
+                                                editing=id;syncName=label.substringAfter(" · ")
+                                                provider=label.substringBefore(" · ").takeIf { it in listOf("坚果云","OneDrive","SFTP") } ?: "WebDAV"
+                                                davUrl="";davUser="";allowHttp=false
                                                 clearSecrets()
                                             }){Text("重新配置")}
                                             TextButton(enabled=!busy,onClick={removeId=id}){Text("移除")}
                                         }
                                     }
                                     Button(enabled=!busy,onClick={
-                                        editing="";syncName="";davUrl="";host="";davUser="";sshUser="";useSftp=false;allowHttp=false;clearSecrets()
+                                        editing="";syncName="";davUrl="";host="";davUser="";sshUser="";provider="WebDAV";allowHttp=false;clearSecrets()
                                     }){ Text("添加文件服务器") }
                                 }else{
                                 SettingsField("服务器名称（必填）",syncName,{syncName=it.take(32)},!busy,"例如 家里的 NAS")
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    SettingsChoice("WebDAV", !useSftp, !busy, { useSftp = false; allowHttp = false; clearSecrets() }, Modifier.weight(1f))
-                                    SettingsChoice("SFTP", useSftp, !busy, { useSftp = true; allowHttp = false; clearSecrets() }, Modifier.weight(1f))
+                                listOf(listOf("坚果云","OneDrive"),listOf("WebDAV","SFTP")).forEach { row ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        row.forEach { kind ->
+                                            SettingsChoice(kind, provider == kind, !busy, {
+                                                if (provider != kind) {
+                                                    provider = kind
+                                                    davUser = ""
+                                                    allowHttp = false
+                                                    clearSecrets()
+                                                }
+                                            }, Modifier.weight(1f))
+                                        }
+                                    }
                                 }
-                                if (!useSftp) {
+                                if (provider == "OneDrive") {
+                                    OneDriveLogin(call) { driveTarget = it }
+                                } else if (provider == "坚果云") {
+                                    SettingsField("坚果云账号",davUser,{davUser=it},!busy,"注册邮箱")
+                                    SettingsField("坚果云应用密码",password,{password=it},!busy,secret=true)
+                                    Text("登录坚果云官网，在「账户信息 → 安全选项 → 第三方应用管理」为单词簿生成应用密码。请勿填写登录密码。",
+                                        color = LedgerMuted, style = MaterialTheme.typography.bodySmall)
+                                } else if (provider == "WebDAV") {
                                     SettingsField("WebDAV 服务根地址", davUrl, { davUrl = it; allowHttp = false }, !busy, "https://dav.example.org/lexledger/")
                                     Text("省略协议时默认使用 HTTPS。请勿在地址中填写密钥。", color = LedgerMuted, style = MaterialTheme.typography.bodySmall)
                                     if (davUrl.trim().startsWith("http://", ignoreCase = true)) {
@@ -535,7 +564,7 @@ fun SettingsDialog(
                                 Text("凭据只在本机加密保存，所有词书共用。服务器可读取同步与备份内容。",color=LedgerMuted)
                                 Row{
                                     TextButton(onClick={editing=null;clearSecrets()},enabled=!busy){Text("取消")}
-                                    Button(onClick={sync()},enabled=!busy){Text("保存服务器")}
+                                    Button(onClick={sync()},enabled=!busy && (provider != "OneDrive" || driveTarget != null)){Text("保存服务器")}
                                 }
                                 }
                             }
@@ -716,7 +745,7 @@ private fun RemotePicker(
         failure=""
         scope.launch{
             try{
-                val credentials=withContext(Dispatchers.IO){connection.read(id)}
+                val credentials=connection.credentials(id,call)
                 suspend fun request(p:String,n:String?=null)=call("remote_directory",JSONObject()
                     .put("target",credentials).put("path",p).put("create",n))
                 val result=request(next,create)
